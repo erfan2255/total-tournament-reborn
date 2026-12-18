@@ -1,6 +1,6 @@
 # TOTAL TOURNAMENT REBORN (Ver 3.1)
 
-> **A complete native TypeScript/Web 60 FPS HD remaster & LAN/Online multiplayer revival of the classic 2008 J2ME 2D arena shooter *Total Tournament* — rebuilt from the ground up with zero emulation.**
+> **A native PC, Mobile & Web decompilation port and 60 FPS HD Remaster of the classic 2008 J2ME (Java) 2D arena shooter *Total Tournament* (NET Lizard) — reverse-engineered from the original bytecode with zero emulator and expanded with 32-player LAN, Online & Direct P2P multiplayer.**
 
 [![Release](https://img.shields.io/badge/release-v3.1.0-d91c1c?style=for-the-badge)](https://github.com/erfan2255/total-tournament-reborn/releases)
 [![Version](https://img.shields.io/badge/Reborn-Ver_3.1-facc15?style=for-the-badge)](#highlights)
@@ -183,4 +183,4 @@ Open **`http://localhost:3000`** in your browser!
 ## License, Credits & Disclaimer
 
 - **Source Code License ([`LICENSE`](LICENSE)):** All original source code in this repository (`src/`, `master-server/`, `scripts/`, UI, netcode, AI, audio engine, and custom modes) is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — Copyright © 2026 **[@erfan2255](https://github.com/erfan2255)**. Anyone who modifies or redistributes the code must keep it open-source under GPL-3.0 and preserve attribution.
-- **Original Game Attribution & Non-Commercial Disclaimer:** This project is a **non-commercial fan-made remaster and preservation tribute** to the classic 2008 J2ME game *Total Tournament*, originally created by **NET Lizard**. All original 2008 game concepts, level data (`public/assets/data/`), classic pixel art (`public/assets/img/`), and MIDI tracks (`public/assets/audio/`) remain the property of their original creator (**NET Lizard**) and are not covered by the GPL-3.0 code license. No copyright infringement is intended.
+- **Original Game Attribution & Non-Commercial Disclaimer:** This project is a **non-commercial fan-made remaster and preservation tribute** to the classic 2008 J2ME game *Total Tournament*, originally created by **NET Lizard**. All original 2008 game concepts, level data (`public/assets/data/`), and classic pixel art (`public/assets/img/`) remain the property of their original creator (**NET Lizard**) and are not covered by the GPL-3.0 code license. No copyright infringement is intended.
