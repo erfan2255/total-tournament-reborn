@@ -1,0 +1,28 @@
+{
+  "name": "total-tournament-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "extract": "python scripts/extract_assets.py",
+    "upscale": "node scripts/upscale-hd.mjs",
+    "dev:client": "vite --host",
+    "dev:server": "tsx watch src/server/index.ts",
+    "dev": "concurrently -n CLIENT,SERVER -c cyan,green \"npm run dev:client\" \"npm run dev:server\"",
+    "build": "vite build",
+    "start": "tsx src/server/index.ts"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pngjs": "^6.0.5",
+    "@types/ws": "^8.5.13",
+    "concurrently": "^9.1.0",
+    "pngjs": "^7.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}
