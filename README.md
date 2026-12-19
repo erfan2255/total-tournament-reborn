@@ -3,15 +3,14 @@
 > **A native PC, Mobile, Web & PortMaster Retro Handheld decompilation port and 60 FPS HD Remaster of the classic 2008 J2ME (Java) 2D arena shooter *Total Tournament* (NET Lizard) — reverse-engineered from the original bytecode with zero emulator and expanded with 32-player LAN, Online & Direct P2P multiplayer.**
 
 [![Play Now](https://img.shields.io/badge/Play_Online-total--tournament.pages.dev-d91c1c?style=for-the-badge)](https://total-tournament.pages.dev)
-[![Release](https://img.shields.io/badge/release-v3.2.0-d91c1c?style=for-the-badge)](https://github.com/erfan2255/total-tournament-reborn/releases)
 [![Version](https://img.shields.io/badge/Reborn-Ver_3.2-facc15?style=for-the-badge)](#highlights)
 [![PortMaster](https://img.shields.io/badge/PortMaster-RG35XX_Plus_%2F_R36S-22c55e?style=for-the-badge)](#option-2--retro-handhelds-portmaster--rg35xx-plus--r36s--muos)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge)](LICENSE)
 [![Multiplayer](https://img.shields.io/badge/LAN_%26_Online-Up_to_32P-4ade80?style=for-the-badge)](#multiplayer--anti-cheat)
 [![Discord](https://img.shields.io/badge/Discord-Join_Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/c2fc4bZc3K)
 [![Telegram](https://img.shields.io/badge/Telegram-Join_Group-229ED9?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/totaltournament)
+[![Support](https://img.shields.io/badge/Support-Donate_Crypto-f59e0b?style=for-the-badge&logo=buymeacoffee&logoColor=white)](#donate)
 
-Developed and revived by **[@erfan2255](https://github.com/erfan2255)** &bull; **[Play in Browser](https://total-tournament.pages.dev)** &bull; **[Join Discord](https://discord.gg/c2fc4bZc3K)** &bull; **[Join Telegram](https://t.me/totaltournament)**
+Developed and revived by **[@erfan2255](https://github.com/erfan2255)** &bull; **[Play in Browser](https://total-tournament.pages.dev)** &bull; **[Join Discord](https://discord.gg/c2fc4bZc3K)** &bull; **[Join Telegram](https://t.me/totaltournament)** &bull; **[Support / Donate](#donate)**
 
 <p align="center">
   <img src="docs/screenshots/title-screen.png" alt="Total Tournament Reborn Ver 3.2 — HD Title Screen" width="900" />
@@ -191,6 +190,7 @@ Open **`http://localhost:3000`** in your browser!
 
 ---
 
+<a id="donate"></a>
 ## ☕ Support the Project
 
 Total Tournament Reborn is **100% free and open-source** — built with love as a solo passion project (HD remaster artwork, 60 FPS engine, netcode, smart bots, and native retro handheld port). If it brought back great 2008 memories and you'd like to buy me a coffee, even **$2–$3** means a lot and helps keep future updates coming! 💛
