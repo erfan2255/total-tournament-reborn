@@ -1,15 +1,14 @@
 {
-  "name": "total-tournament-web",
-  "version": "1.0.0",
+  "name": "total-tournament-reborn",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "extract": "python scripts/extract_assets.py",
-    "upscale": "node scripts/upscale-hd.mjs",
     "dev:client": "vite --host",
     "dev:server": "tsx watch src/server/index.ts",
     "dev": "concurrently -n CLIENT,SERVER -c cyan,green \"npm run dev:client\" \"npm run dev:server\"",
     "build": "vite build",
+    "build:handheld": "node scripts/build-handheld.mjs",
     "start": "tsx src/server/index.ts"
   },
   "dependencies": {

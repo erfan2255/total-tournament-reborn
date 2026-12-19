@@ -1,20 +1,20 @@
-# TOTAL TOURNAMENT REBORN (Ver 3.1)
+# TOTAL TOURNAMENT REBORN (Ver 3.2)
 
-> **A native PC, Mobile & Web decompilation port and 60 FPS HD Remaster of the classic 2008 J2ME (Java) 2D arena shooter *Total Tournament* (NET Lizard) — reverse-engineered from the original bytecode with zero emulator and expanded with 32-player LAN, Online & Direct P2P multiplayer.**
+> **A native PC, Mobile, Web & PortMaster Retro Handheld decompilation port and 60 FPS HD Remaster of the classic 2008 J2ME (Java) 2D arena shooter *Total Tournament* (NET Lizard) — reverse-engineered from the original bytecode with zero emulator and expanded with 32-player LAN, Online & Direct P2P multiplayer.**
 
-[![Release](https://img.shields.io/badge/release-v3.1.0-d91c1c?style=for-the-badge)](https://github.com/erfan2255/total-tournament-reborn/releases)
-[![Version](https://img.shields.io/badge/Reborn-Ver_3.1-facc15?style=for-the-badge)](#highlights)
+[![Play Now](https://img.shields.io/badge/Play_Online-total--tournament.pages.dev-d91c1c?style=for-the-badge)](https://total-tournament.pages.dev)
+[![Release](https://img.shields.io/badge/release-v3.2.0-d91c1c?style=for-the-badge)](https://github.com/erfan2255/total-tournament-reborn/releases)
+[![Version](https://img.shields.io/badge/Reborn-Ver_3.2-facc15?style=for-the-badge)](#highlights)
+[![PortMaster](https://img.shields.io/badge/PortMaster-RG35XX_Plus_%2F_R36S-22c55e?style=for-the-badge)](#option-2--retro-handhelds-portmaster--rg35xx-plus--r36s--muos)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge)](LICENSE)
 [![Multiplayer](https://img.shields.io/badge/LAN_%26_Online-Up_to_32P-4ade80?style=for-the-badge)](#multiplayer--anti-cheat)
 [![Discord](https://img.shields.io/badge/Discord-Join_Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/c2fc4bZc3K)
 [![Telegram](https://img.shields.io/badge/Telegram-Join_Group-229ED9?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/totaltournament)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178c6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-6-646cff?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
 
-Developed and revived by **[@erfan2255](https://github.com/erfan2255)** &bull; **[Join Discord](https://discord.gg/c2fc4bZc3K)** &bull; **[Join Telegram](https://t.me/totaltournament)**
+Developed and revived by **[@erfan2255](https://github.com/erfan2255)** &bull; **[Play in Browser](https://total-tournament.pages.dev)** &bull; **[Join Discord](https://discord.gg/c2fc4bZc3K)** &bull; **[Join Telegram](https://t.me/totaltournament)**
 
 <p align="center">
-  <img src="docs/screenshots/title-screen.png" alt="Total Tournament Reborn Ver 3.1 — HD Title Screen" width="900" />
+  <img src="docs/screenshots/title-screen.png" alt="Total Tournament Reborn Ver 3.2 — HD Title Screen" width="900" />
 </p>
 
 ---
@@ -58,7 +58,8 @@ Developed and revived by **[@erfan2255](https://github.com/erfan2255)** &bull; *
 - **90 Studio-Mastered Audio Tracks & Gapless Music:** Custom 3-bus Web Audio engine (`SFX` / `Music` / `Announcer`) with spatial stereo panning, Master Compressor, **Gapless Dual-Deck Crossfade** industrial metal loops, **14 dedicated Zombie Infection SFX** (claw swings, flesh bites, feeding chews, turn screams, spatial proximity chase growls), Airdrop cargo flyby/parachute/crate audio, Frag Grenade throw/bounce/blast SFX, and the **Xavier Arena Announcer** with automatic music ducking.
 - **Smart Humanized Bot AI & Dynamic 32P Safe Spawn Grid:** Spatial tactics including safe drop-through platforming, jump-shots, mid-air double-jump rocket dodging, weapon-tier preference & range positioning, opportunistic Airdrop contesting, low-HP retreat, active ammo/powerup hunting, KOTH hill rushing, CTF flag-carrier sprinting, and a **Dynamic 3-Zone Expanded Safe Spawn Grid** guaranteeing **32/32 unique spawn coordinates** across all 15 arenas.
 - **11 Game Modes, Weapon Loadouts & 15 Rebalanced Arenas:** All 5 original modes + **6 modern modes** (*Team LMS*, *Gun Game Arms Race*, *KOTH*, *Team KOTH*, *Juggernaut*, and *Zombie Infection Outbreak*), custom **Weapon Loadout Presets**, **Asymmetric Team Balance**, and **15 numbered arenas** rotating across all 4 HD themes.
-- **PC, Mobile Landscape Pro & Universal Controller / Retro Handheld Support:** Full plug-and-play **Gamepad support** (Xbox, PlayStation, DirectInput, Android Bluetooth) with **100% zero-mouse menu navigation**, dedicated responsive layouts for **4:3 retro handhelds (`640×480` RG35XX Plus / R36S & `800×600`)**, and custom industrial **SVG multi-touch controls** for phones.
+- **Native PortMaster Retro Handheld Edition (60 FPS OpenGL ES GPU!):** Runs **100% natively on Anbernic RG35XX Plus, R36S, RGB30, TrimUI Smart Pro & muOS / PortMaster** via `pmjs_v1` (zero browser/Electron overhead!) with hardware-accelerated Mali-G31 OpenGL ES 3.2 sprite batching, 2× Lanczos HD & Classic Pixel modes, **3 Camera Zoom presets (`CLOSE 1:1 HD / BALANCED / WIDE`)**, full `SPEC` spectator/respawn HUD, all 90 studio SFX/music, and **real Wi-Fi Cross-Play Multiplayer** against PC & Mobile players!
+- **PC, Mobile Landscape Pro & Universal Controller Support:** Full plug-and-play **Gamepad support** (Xbox, PlayStation, DirectInput, Android Bluetooth) with **100% zero-mouse menu navigation**, plus redesigned **Pro 8-Way Sliding Mobile Touch Controls** with seamless thumb-glide Up-Jump, mid-air dip-and-push Double-Jump without lifting your finger, taller Drop-Through pad, and an uncluttered 3-button Right Combat Cluster (`FIRE`, `WPN`, `FRAG`).
 
 ---
 
@@ -131,22 +132,32 @@ All 15 arenas have been audited and rebalanced so every map features verified fl
 | **Scoreboard** | Hold `Select` / `Back` / `View` |
 | **Pause / Menu Back** | `Start` / `B` / `Circle` |
 
-### Mobile & Tablet (Landscape Recommended)
-- **Unified 3-Way Sliding D-Pad (Bottom-Left):** Slide your thumb seamlessly across Left, Right, and `▼` Drop-Through / Look Down (including diagonal drop-through) without ever lifting your finger.
-- **Combat Arc (Bottom-Right):** 2×2 tactical cluster featuring primary `FIRE` crosshair trigger, `JUMP` thruster, `WPN` swap button, and custom SVG `FRAG` grenade throw button.
+### Mobile & Tablet (Pro 8-Way Slide Controls — Landscape Recommended)
+- **Unified 8-Way Sliding D-Pad (Bottom-Left):** Features `▲ JUMP` directly above the `◀ | ▶` rocker and a taller `▼` Drop-Through pad below — slide diagonally Up-Left / Up-Right to run & jump seamlessly, dip slightly and push back up **without lifting your thumb** for instant mid-air Double-Jumps, or slide down to drop through platforms!
+- **Clean 3-Button Combat Cluster (Bottom-Right):** Large primary `FIRE` crosshair trigger, adjacent `WPN` swap button right beside `FIRE` for instant close-quarters weapon switching, and dedicated `FRAG` grenade throw button perched cleanly above `FIRE`.
 - **Customizable Touch Controls & Top Bar:** Adjustable **`TOUCH SIZE` (`75%–150%`)** slider in `SYSTEM OPTIONS` for phones & tablets, `✕` close button & backdrop tap-to-close on Scoreboard, Pause, Taunt, Chat (MP), and 1-tap Fullscreen Landscape lock (auto-hides touch overlay whenever a controller is connected).
 
 ---
 
 ## Quick Start
 
-### Option 1 — Download the Release (Easiest)
-1. Download **`Total-Tournament-Reborn-v3.1.0.zip`** from the [Releases](https://github.com/erfan2255/total-tournament-reborn/releases) page and extract it.
-2. Make sure [Node.js 18+](https://nodejs.org/) is installed.
-3. **Windows:** Double-click **`PLAY-WINDOWS.bat`** (automatically installs dependencies on first run, starts the server, and opens `http://localhost:3000`).
-4. **macOS / Linux:** Run `./play.sh`.
+### Option 1 — Play Instantly Online or Download PC/Server Release
+- **Play Now in Browser (Zero Install):** Visit **[https://total-tournament.pages.dev](https://total-tournament.pages.dev)** (Single Player + Direct P2P + Global Servers).
+- **PC / Self-Hosted LAN & Online Server:**
+  1. Download **`Total-Tournament-Reborn-v3.2.0.zip`** from the [Releases](https://github.com/erfan2255/total-tournament-reborn/releases) page and extract it.
+  2. Make sure [Node.js 18+](https://nodejs.org/) is installed.
+  3. **Windows:** Double-click **`PLAY-WINDOWS.bat`** (automatically installs dependencies on first run, starts the server, and opens `http://localhost:3000`).
+  4. **macOS / Linux:** Run `./play.sh`.
 
-### Option 2 — Clone & Run from Source
+### Option 2 — Retro Handhelds (PortMaster — RG35XX Plus / R36S / muOS)
+1. In **PortMaster → Options → Runtime Manager**, install **`pmjs_v1`** (one-time setup).
+2. Download **`Total-Tournament-Reborn-v3.2.0-PortMaster.zip`** (~6.4 MB) from [Releases](https://github.com/erfan2255/total-tournament-reborn/releases) and extract it:
+   - Copy **`Total Tournament Reborn.sh`** to your SD card's **`ROMS/Ports/`** (or `ports/`) folder.
+   - Copy the **`totaltournament/`** folder to your SD card's **`ports/`** folder.
+3. *(Tip on muOS)*: Press **`SELECT`** on the game in Ports and set CPU Governor to **`Performance`** for locked 60 FPS HD combat!
+4. **Handheld Controls (Swappable in Options):** `D-Pad` Move/Jump/Drop • `A / R2` Fire • `B / R1 / L1` Switch Weapon • `Y / L2` Frag Grenade • `X / Up` Jump • `SELECT` Scoreboard • `START` Pause • `SELECT + START` Exit.
+
+### Option 3 — Clone & Run from Source
 ```bash
 git clone https://github.com/erfan2255/total-tournament-reborn.git
 cd total-tournament-reborn

@@ -129,7 +129,7 @@
             </a>
             <a class="title-footer-note title-ver-pill" href="https://github.com/erfan2255/total-tournament-reborn" target="_blank" rel="noopener noreferrer" title="Open Total Tournament Reborn on GitHub">
               <span class="ver-pulse-dot" aria-hidden="true"></span>
-              REBORN VER 3.1 &bull; BY ERFAN2255
+              REBORN VER 3.2 &bull; BY ERFAN2255
             </a>
           </div>
         </header>
@@ -1023,8 +1023,15 @@
 
         <!-- Bottom Controls Row -->
         <div class="touch-bottom-zone">
-          <!-- Left Thumb: Unified 3-Way Sliding Rocker D-Pad (Seamless Left / Right / Down Thumb Glide!) -->
+          <!-- Left Thumb: Unified 8-Way Pro Sliding D-Pad (Seamless Left / Right / Up-Jump / Double-Jump / Taller Down!) -->
           <div id="touch-left-cluster" class="touch-left-cluster">
+            <button class="t-btn t-jump-pad" data-key="jump" aria-label="Jump &amp; Double Jump">
+              <span class="rivet tl"></span><span class="rivet tr"></span>
+              <svg viewBox="0 0 40 32" aria-hidden="true">
+                <polygon points="20,4 34,20 26,20 26,28 14,28 14,20 6,20" fill="#ffe84d" stroke="#000" stroke-width="2.8" stroke-linejoin="round"/>
+              </svg>
+              <span class="t-tag">JUMP</span>
+            </button>
             <div id="touch-dpad-zone" class="touch-dpad-rocker" aria-label="Movement Pad">
               <div class="t-pad t-left" data-key="left">
                 <span class="rivet tl"></span><span class="rivet bl"></span>
@@ -1040,14 +1047,15 @@
                 </svg>
               </div>
             </div>
-            <button class="t-btn t-down" data-key="down" aria-label="Look Down">
-              <svg viewBox="0 0 32 32" aria-hidden="true">
-                <polygon points="7,11 25,11 16,24" fill="#d9e899" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/>
+            <button class="t-btn t-down" data-key="down" aria-label="Drop Through &amp; Look Down">
+              <span class="rivet bl"></span><span class="rivet br"></span>
+              <svg viewBox="0 0 36 28" aria-hidden="true">
+                <polygon points="7,7 29,7 18,22" fill="#e6f5a3" stroke="#000" stroke-width="2.6" stroke-linejoin="round"/>
               </svg>
             </button>
           </div>
 
-          <!-- Right Thumb: Ergonomic Combat Arc (Frag, Weapon Swap, Jump, Primary Fire Trigger) -->
+          <!-- Right Thumb: Clean 3-Button Pro Combat Cluster (Fire + adjacent Weapon Swap + Frag above) -->
           <div class="touch-right-cluster">
             <button class="t-btn t-frag" data-key="grenade" aria-label="Throw Frag Grenade">
               <span class="rivet tl"></span><span class="rivet tr"></span>
@@ -1064,20 +1072,12 @@
               <span class="t-tag">FRAG</span>
             </button>
             <button class="t-btn t-wpn" data-key="switch" aria-label="Switch Weapon">
-              <span class="rivet tl"></span><span class="rivet tr"></span>
+              <span class="rivet tl"></span><span class="rivet br"></span>
               <svg viewBox="0 0 40 40" aria-hidden="true">
                 <path d="M9 15 H27 L23 10 M31 25 H13 L17 30" fill="none" stroke="#000" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
                 <path d="M9 15 H27 L23 10 M31 25 H13 L17 30" fill="none" stroke="#ffe84d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
               <span class="t-tag">WPN</span>
-            </button>
-            <button class="t-btn t-jump" data-key="jump" aria-label="Jump">
-              <span class="rivet tl"></span><span class="rivet br"></span>
-              <svg viewBox="0 0 44 44" aria-hidden="true">
-                <polygon points="22,6 36,21 28,21 28,30 16,30 16,21 8,21" fill="#ffe84d" stroke="#000" stroke-width="3" stroke-linejoin="round"/>
-                <rect x="15" y="33" width="14" height="5" rx="1" fill="#ff8800" stroke="#000" stroke-width="2.2"/>
-              </svg>
-              <span class="t-tag">JUMP</span>
             </button>
             <button class="t-btn t-fire" data-key="fire" aria-label="Fire Weapon">
               <span class="rivet tl"></span><span class="rivet tr"></span><span class="rivet bl"></span><span class="rivet br"></span>
