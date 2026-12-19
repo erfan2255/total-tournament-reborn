@@ -315,6 +315,7 @@ export class GameEngine {
   private spawnCursorSoldier = 0;
   private spawnCursorMutant = 0;
   private spawnCursorFfa = 0;
+  private teamSideFlipped = false;
   hudFlash: [number, number, number, number] = [0, 0, 0, 0]; // bA
   sortedOrder: number[] = []; // U
 
@@ -664,6 +665,9 @@ export class GameEngine {
 
     // Build expanded 3-zone distributed spawn grid across ALL vertical tiers (supports up to 32P & 30v2 with unique spots!)
     this.buildExpandedSpawnPools();
+    // Randomize starting left/right side in non-CTF team modes so asymmetric 2008 maps are 50/50 fair!
+    this.teamSideFlipped =
+      (cfg.mode === 1 || cfg.mode === 5 || cfg.mode === 8) && this.rand(2) === 1;
 
     // Precompute lightweight platform navigation graph (used by KOTH Flow Field & smart vertical AI!)
     this.buildNavGraph();
@@ -1758,9 +1762,11 @@ export class GameEngine {
    * Spreads players cleanly across ALL vertical tiers of their zone with zero clone stacking!
    */
   private pickSmartSafeSpawn(u: UnitInternal): [number, number] {
-    const teamMode = isTeamMode(this.config.mode);
+    const mode = this.config.mode;
+    const teamMode = isTeamMode(mode);
+    const useSoldierPool = (u.team === 0) !== this.teamSideFlipped;
     const pool = teamMode
-      ? u.team === 0
+      ? useSoldierPool
         ? this.expandedSpawnsSoldier
         : this.expandedSpawnsMutant
       : this.expandedSpawnsFfa;
@@ -1768,7 +1774,7 @@ export class GameEngine {
 
     const n = pool.length;
     const startIdx = teamMode
-      ? u.team === 0
+      ? useSoldierPool
         ? this.spawnCursorSoldier % n
         : this.spawnCursorMutant % n
       : this.spawnCursorFfa % n;
@@ -1776,7 +1782,7 @@ export class GameEngine {
     const advanceCursor = (chosenOffset: number): void => {
       const next = (startIdx + chosenOffset + 1) % n;
       if (teamMode) {
-        if (u.team === 0) this.spawnCursorSoldier = next;
+        if (useSoldierPool) this.spawnCursorSoldier = next;
         else this.spawnCursorMutant = next;
       } else {
         this.spawnCursorFfa = (next + this.rand(Math.max(1, n >> 2))) % n;
@@ -1797,13 +1803,38 @@ export class GameEngine {
       return { minAny, minEnemy };
     };
 
-    // Pass 1: Ideal spot — unoccupied (>= 44px from anyone) AND safe from enemies (>= 150px)
+    // Pass 1: Ideal spot — unoccupied (>= 44px from anyone) AND safe from enemies (wider safety margin during TDM/TKOTH respawns!)
+    const safeEnemyDist = teamMode && (mode === 1 || mode === 8) && this.tick > 10 ? 220 : 165;
     for (let k = 0; k < n; k++) {
       const sp = pool[(startIdx + k) % n];
       const { minAny, minEnemy } = evalSpot(sp);
-      if (minAny >= 44 && minEnemy >= 150) {
+      if (minAny >= 44 && minEnemy >= safeEnemyDist) {
         advanceCursor(k);
         return sp;
+      }
+    }
+
+    // Anti-Spawn-Trap Dynamic Flip (TDM & Team KOTH): if home side is overrun by enemies, respawn cleanly on the safe side of the arena!
+    if (teamMode && (mode === 1 || mode === 8) && this.tick > 10 && this.expandedSpawnsFfa.length > 0) {
+      let bestSp: [number, number] | null = null;
+      let bestEnemyDist = -1;
+      const ffaPool = this.expandedSpawnsFfa;
+      const fn = ffaPool.length;
+      const fStart = this.spawnCursorFfa % fn;
+      for (let k = 0; k < fn; k++) {
+        const sp = ffaPool[(fStart + k) % fn];
+        const { minAny, minEnemy } = evalSpot(sp);
+        if (minAny >= 36 && minEnemy > bestEnemyDist) {
+          bestEnemyDist = minEnemy;
+          bestSp = sp;
+          if (bestEnemyDist >= 260) {
+            this.spawnCursorFfa = (fStart + k + 1) % fn;
+            break;
+          }
+        }
+      }
+      if (bestSp && bestEnemyDist >= 130) {
+        return bestSp;
       }
     }
 
@@ -1950,13 +1981,7 @@ export class GameEngine {
     // Stagger post-spawn AI reaction & assign tactical squad lane (High / Mid / Low) so bots fan out organically!
     u.aiThinkTimer = 1 + (u.id % 5) + this.rand(4);
     u.aiLane = (u.id + this.rand(2)) % 3;
-    u.dir = isTeamMode(this.config.mode)
-      ? u.team === 0
-        ? 1
-        : 0
-      : u.x < (this.level.width << 3)
-        ? 1
-        : 0;
+    u.dir = u.x < (this.level.width << 3) ? 1 : 0;
     u.aiPatrolDir = u.dir === 1 ? 1 : -1;
     u.aiFlipCount = 0;
     u.aiFlipTimer = 0;
@@ -3371,6 +3396,10 @@ export class GameEngine {
       return;
     }
     this.lmsDeathsThisRound = 0;
+    // Alternate team starting sides every round in Team LMS (fair halftime swap on asymmetric maps!)
+    if (this.config.mode === 5 && this.round > 1) {
+      this.teamSideFlipped = !this.teamSideFlipped;
+    }
     this.shuffleSpawnPools();
     for (let i = 0; i < this.units.length; i++) {
       this.units[i].spawnIdx = i;
