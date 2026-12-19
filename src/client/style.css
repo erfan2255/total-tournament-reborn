@@ -1891,6 +1891,11 @@ html, body {
   color: #f87171;
 }
 
+.led-status.p2p-ready {
+  color: #86efac;
+  box-shadow: inset 0 0 8px rgba(74, 222, 128, 0.3);
+}
+
 .mp-top-strip {
   display: flex;
   align-items: center;

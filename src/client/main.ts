@@ -71,9 +71,23 @@ const MUTATORS: Mutator[] = ['classic', 'instagib', 'low_grav', 'vampire'];
 const BOT_DIFFS: BotDifficulty[] = ['easy', 'normal', 'nightmare'];
 const RESPAWN_DELAYS = [3, 5, 8, 10, 15] as const;
 
+const RANDOM_CALLSIGNS = [
+  'VIPER', 'BLITZ', 'PHANTOM', 'TITAN', 'NOVA', 'COBALT', 'FROST', 'VENOM',
+  'STRIKER', 'RAPTOR', 'GHOST', 'HAVOC', 'REAPER', 'CYBER', 'RAZOR', 'APEX',
+  'SHADOW', 'FALCON', 'NITRO', 'OMEGA', 'STORM', 'SCORCH', 'KRAKEN', 'VORTEX',
+  'LYNX', 'COBRA', 'RONIN', 'DELTA', 'SPARK', 'FURY', 'PULSE', 'HAWK',
+  'DRIFT', 'TORCH', 'SHARD', 'NEXUS', 'WOLF', 'JACKAL', 'BANDIT', 'NOMAD',
+] as const;
+
+function generateRandomCallsign(): string {
+  const base = RANDOM_CALLSIGNS[Math.floor(Math.random() * RANDOM_CALLSIGNS.length)];
+  const num = 10 + Math.floor(Math.random() * 90);
+  return `${base}${num}`.slice(0, 14);
+}
+
 function loadProfile(): SavedProfile {
   const defaults: SavedProfile = {
-    callsign: 'PLAYER',
+    callsign: generateRandomCallsign(),
     faction: 'soldier',
     hdMode: true,
     viewportMode: 'auto',
@@ -97,6 +111,14 @@ function loadProfile(): SavedProfile {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<SavedProfile>;
     const merged: SavedProfile = { ...defaults, ...parsed };
+    if (!merged.callsign || merged.callsign.trim().toUpperCase() === 'PLAYER') {
+      merged.callsign = generateRandomCallsign();
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
     if (parsed.fpsCap !== 60 && parsed.fpsCap !== 30 && parsed.fpsCap !== 13) {
       merged.fpsCap = merged.smoothInterp ? 60 : 13;
     }
@@ -2425,7 +2447,7 @@ function renderRoomList(rooms: RoomSummary[]): void {
         showMpError('ENTER ROOM PASSWORD IN THE PASS FIELD TO JOIN.');
         return;
       }
-      net.joinRoom(r.code, mpName.value || 'PLAYER', mpHostState.faction, mpJoinPass.value.trim());
+      net.joinRoom(r.code, mpName.value.trim() || profile.callsign, mpHostState.faction, mpJoinPass.value.trim());
     });
     mpRoomList.appendChild(row);
   }
@@ -2551,11 +2573,40 @@ function renderRoomState(room: RoomState): void {
   }
 }
 
+function isStaticCdnHost(): boolean {
+  const h = window.location.hostname.toLowerCase();
+  return (
+    h.endsWith('.pages.dev') ||
+    h.endsWith('.github.io') ||
+    h.endsWith('.netlify.app') ||
+    h.endsWith('.vercel.app') ||
+    h.endsWith('.cloudflarepages.dev')
+  );
+}
+
 function setupMultiplayer(): void {
   net = new MultiplayerClient({
     onStatusChange: (status) => {
-      mpLed.textContent = status === 'connected' ? 'ONLINE' : status === 'connecting' ? 'CONNECTING...' : 'OFFLINE';
-      mpLed.className = `led-status ${status === 'connected' ? 'online' : status === 'connecting' ? 'connecting' : 'offline'}`;
+      const p2pStandby = status === 'disconnected' && !mpServerUrl.value.trim() && isStaticCdnHost();
+      mpLed.textContent =
+        status === 'connected'
+          ? net.isP2P
+            ? 'P2P LIVE'
+            : 'ONLINE'
+          : status === 'connecting'
+            ? 'CONNECTING...'
+            : p2pStandby
+              ? 'P2P READY'
+              : 'OFFLINE';
+      mpLed.className = `led-status ${
+        status === 'connected'
+          ? 'online'
+          : status === 'connecting'
+            ? 'connecting'
+            : p2pStandby
+              ? 'p2p-ready'
+              : 'offline'
+      }`;
       if (status === 'disconnected') {
         currentRoom = null;
         mpRoomView.classList.add('hidden');
@@ -2584,7 +2635,7 @@ function setupMultiplayer(): void {
         const code = pendingInviteCode;
         pendingInviteCode = null;
         mpJoinCode.value = code;
-        net.joinRoom(code, mpName.value || 'PLAYER', mpHostState.faction);
+        net.joinRoom(code, mpName.value.trim() || profile.callsign, mpHostState.faction);
       }
     },
     onRoomList: (rooms) => renderRoomList(rooms),
@@ -2975,8 +3026,18 @@ function handleStepper(step: string, dir: number): void {
 
 function wireEvents(): void {
   mpName.value = profile.callsign;
+  const syncCallsignFromInput = () => {
+    const cleaned = mpName.value.trim().slice(0, 14);
+    if (cleaned) {
+      profile.callsign = cleaned;
+      saveProfile();
+    }
+  };
+  mpName.addEventListener('input', syncCallsignFromInput);
   mpName.addEventListener('change', () => {
-    profile.callsign = mpName.value.trim().slice(0, 14) || 'PLAYER';
+    const cleaned = mpName.value.trim().slice(0, 14);
+    profile.callsign = cleaned || generateRandomCallsign();
+    mpName.value = profile.callsign;
     saveProfile();
   });
 
@@ -3052,8 +3113,17 @@ function wireEvents(): void {
     audio.unlock();
     setAppView('mp_lobby');
     syncMpHostUi();
-    if (net.status === 'disconnected') net.connect(mpServerUrl.value);
-    else net.listRooms();
+    if (net.status === 'disconnected') {
+      if (isStaticCdnHost() && !mpServerUrl.value.trim()) {
+        mpLed.textContent = 'P2P READY';
+        mpLed.className = 'led-status p2p-ready';
+        setMpTab('p2p');
+      } else {
+        net.connect(mpServerUrl.value);
+      }
+    } else {
+      net.listRooms();
+    }
   });
   menuBtnOptions.addEventListener('click', () => {
     audio.unlock();
@@ -3129,7 +3199,7 @@ function wireEvents(): void {
       respawnDelaySec: mpHostState.respawnDelaySec,
     };
     net.createRoom(
-      mpName.value || 'PLAYER',
+      mpName.value.trim() || profile.callsign,
       mpRoomName.value || 'LAN ARENA',
       mpHostState.faction,
       mpHostState.fillBots,
@@ -3158,7 +3228,7 @@ function wireEvents(): void {
     void net.hostP2P(
       getMasterBaseUrl(),
       assets.data,
-      mpName.value || 'HOST',
+      mpName.value.trim() || profile.callsign,
       mpRoomName.value || 'P2P ARENA',
       mpHostState.faction,
       mpHostState.fillBots,
@@ -3175,7 +3245,7 @@ function wireEvents(): void {
   btnJoinCode.addEventListener('click', () => {
     audio.unlock();
     if (!mpJoinCode.value.trim()) return;
-    net.joinRoom(mpJoinCode.value, mpName.value || 'PLAYER', mpHostState.faction, mpJoinPass.value.trim());
+    net.joinRoom(mpJoinCode.value, mpName.value.trim() || profile.callsign, mpHostState.faction, mpJoinPass.value.trim());
   });
 
   btnJoinP2P.addEventListener('click', () => {
@@ -3187,7 +3257,7 @@ function wireEvents(): void {
     }
     mpP2PStatus.textContent = `NEGOTIATING WEBRTC UDP CONNECTION TO [${code}]...`;
     void net
-      .joinP2P(getMasterBaseUrl(), code, mpName.value || 'PLAYER', mpHostState.faction, mpP2PPass.value.trim())
+      .joinP2P(getMasterBaseUrl(), code, mpName.value.trim() || profile.callsign, mpHostState.faction, mpP2PPass.value.trim())
       .finally(() => {
         mpP2PStatus.textContent = 'READY FOR DIRECT PEER-TO-PEER CONNECTION';
       });
