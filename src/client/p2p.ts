@@ -308,8 +308,8 @@ export class P2PHostSession {
 
       case 'join_room': {
         if (isHost) return;
-        const safeName = cleanP2PText(msg.playerName, 14, 'PLAYER');
-        const nameKey = safeName.toUpperCase();
+        const baseName = cleanP2PText(msg.playerName, 14, 'PLAYER');
+        const nameKey = baseName.toUpperCase();
         if (this.bannedNames.has(nameKey)) {
           this.sendTo(clientId, { type: 'error', message: 'You are banned from this P2P arena.' });
           return;
@@ -319,6 +319,18 @@ export class P2PHostSession {
           const waitSec = Math.ceil((kickUntil - Date.now()) / 1000);
           this.sendTo(clientId, { type: 'error', message: `Kicked by host — wait ${waitSec}s.` });
           return;
+        }
+        let safeName = baseName;
+        const existingNames = new Set(Array.from(this.players.values(), (p) => p.name.toUpperCase()));
+        if (existingNames.has(safeName.toUpperCase())) {
+          for (let suffix = 2; suffix <= 99; suffix++) {
+            const tag = ` ${suffix}`;
+            const candidate = `${baseName.slice(0, Math.max(1, 14 - tag.length))}${tag}`;
+            if (!existingNames.has(candidate.toUpperCase())) {
+              safeName = candidate;
+              break;
+            }
+          }
         }
         if (this.locked) {
           this.sendTo(clientId, { type: 'error', message: 'This P2P arena is locked by the host.' });
