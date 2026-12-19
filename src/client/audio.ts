@@ -12,7 +12,7 @@ export const STUDIO_SFX_KEYS = [
   'explosion_1', 'explosion_2',
   'grenade_throw', 'grenade_bounce', 'grenade_explode',
   'zombie_infect', 'bio_cure',
-  'zombie_claw_swing_1', 'zombie_claw_swing_2', 'zombie_claw_swing_3',
+  'zombie_claw_swing_1', 'zombie_claw_swing_2', 'zombie_claw_swing_3', 'zombie_claw_swing_4', 'zombie_claw_swing_5',
   'zombie_bite_tear_1', 'zombie_bite_tear_2', 'zombie_bite_tear_3',
   'zombie_feed_chew_1', 'zombie_feed_chew_2',
   'zombie_turn_scream_1', 'zombie_turn_scream_2',
@@ -561,14 +561,25 @@ export class RetroMidiAudio {
     this.playBuffer('grenade_explode', 'sfx', gainScale * 1.08, pan, 0.04);
   }
 
-  /** Feral zombie claw slash whoosh + hiss on melee swing (replaces Chainsaw buzz for Infected Mutants!) */
+  private lastZombieSwingIdx = -1;
+
+  /** Feral zombie lunge snarl/roar/hiss attack vocal on melee strike (replaces Chainsaw buzz for Infected Mutants!) */
   playZombieClawSwing(gainScale = 1.0, pan = 0): void {
     if (!this.enabled || gainScale <= 0.08) return;
-    if (!this.canTrigger('zombie_swing', 320)) return;
-    const keys: StudioSfxKey[] = ['zombie_claw_swing_1', 'zombie_claw_swing_2', 'zombie_claw_swing_3'];
-    const pick = keys[Math.floor(Math.random() * keys.length)];
+    if (!this.canTrigger('zombie_swing', 260)) return;
+    const keys: StudioSfxKey[] = [
+      'zombie_claw_swing_1',
+      'zombie_claw_swing_2',
+      'zombie_claw_swing_3',
+      'zombie_claw_swing_4',
+      'zombie_claw_swing_5',
+    ];
+    let idx = Math.floor(Math.random() * keys.length);
+    if (idx === this.lastZombieSwingIdx) idx = (idx + 1 + Math.floor(Math.random() * (keys.length - 1))) % keys.length;
+    this.lastZombieSwingIdx = idx;
+    const pick = keys[idx];
     if (this.decoded.has(pick)) {
-      this.playBuffer(pick, 'sfx', gainScale * 0.96, pan, 0.08);
+      this.playBuffer(pick, 'sfx', gainScale * 0.98, pan, 0.09);
       return;
     }
     if (this.decoded.has('zombie_infect')) {

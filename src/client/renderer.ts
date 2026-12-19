@@ -45,6 +45,7 @@ export interface RenderOptions {
   chatMessages?: ChatMessage[];
   predictedLocalPos?: { x: number; y: number } | null;
   spectateSlot?: number;
+  spectateBottomFrac?: number;
   frozen?: boolean;
 }
 
@@ -8269,14 +8270,21 @@ export class GameRenderer {
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(1, alphaFade));
         // When top Spectate Bar is visible, shift Announcer cleanly underneath it so ZERO overlap ever occurs!
+        const mainFontPx = Math.round((isNarrowHud ? 12.2 : 16) * S);
         const baseBannerY = isNarrowHud
           ? (gunBountyName ? 48 * S : 39 * S)
           : (gunBountyName ? 57 * S : 46 * S);
-        const bannerY = isSpectateBarUp ? baseBannerY + (isNarrowHud ? 46 : 44) * S : baseBannerY;
+        let bannerY = isSpectateBarUp ? baseBannerY + (isNarrowHud ? 46 : 44) * S : baseBannerY;
+        if (isSpectateBarUp && opts.spectateBottomFrac && opts.spectateBottomFrac > 0) {
+          // Place Announcer cleanly right beneath the measured Spectate Bar bottom (never overlapping AND never drifting too low!)
+          bannerY = Math.max(
+            baseBannerY,
+            opts.spectateBottomFrac * viewH * S + mainFontPx * 0.95 + 4 * S
+          );
+        }
         ctx.translate(halfW * S, bannerY);
         ctx.scale(popScale, popScale);
         ctx.textAlign = 'center';
-        const mainFontPx = Math.round((isNarrowHud ? 12.2 : 16) * S);
         ctx.font = `900 ${mainFontPx}px "Impact", "Arial Black", sans-serif`;
         ctx.lineWidth = Math.max(2, (isNarrowHud ? 1.9 : 2.4) * S);
         ctx.strokeStyle = '#000000';

@@ -3748,10 +3748,19 @@ function wireEvents(): void {
     rotateHint.classList.add('hidden');
   });
 
+  // Suppress browser context menu (Desktop RMB & Android/Xiaomi Tablet long-press popup) everywhere outside text inputs!
+  window.addEventListener(
+    'contextmenu',
+    (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      e.preventDefault();
+    },
+    { capture: true }
+  );
   // Mouse Controls (LMB = Fire or Next Spectate, RMB = Jump, Wheel = Weapon)
-  canvas.addEventListener('contextmenu', (e) => {
-    if (appView === 'playing_sp' || appView === 'playing_mp') e.preventDefault();
-  });
   canvas.addEventListener('mousedown', (e) => {
     if (performance.now() - lastTouchEventMs < 650) return;
     if ((appView !== 'playing_sp' && appView !== 'playing_mp') || paused || postMatchShown || chatOpen) return;
@@ -3866,6 +3875,22 @@ function wireEvents(): void {
       if (!prevRight) haptic(7);
     }
   };
+
+  // Prevent Android/Xiaomi Chrome tablet long-press gesture recognizer on touch pads & canvas
+  touchControls.addEventListener(
+    'touchstart',
+    (e) => {
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+  canvas.addEventListener(
+    'touchstart',
+    (e) => {
+      if (appView === 'playing_sp' || appView === 'playing_mp') e.preventDefault();
+    },
+    { passive: false }
+  );
 
   touchLeftCluster.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -4104,6 +4129,14 @@ function gameLoop(now: number): void {
     const packScale = profile.hdMode ? 4 : 1;
     const scaleRatio = renderScale / packScale;
     ctx.setTransform(scaleRatio, 0, 0, scaleRatio, 0, 0);
+    let spectateBottomFrac = 0;
+    if (!spectateBar.classList.contains('hidden')) {
+      const cRect = canvas.getBoundingClientRect();
+      const sRect = spectateBar.getBoundingClientRect();
+      if (cRect.height > 0 && sRect.bottom > cRect.top) {
+        spectateBottomFrac = Math.min(0.65, (sRect.bottom - cRect.top) / cRect.height);
+      }
+    }
     renderer.renderGame(ctx, logW, logH, activeLevel, renderCurr, renderPrev, alpha, mySlot, {
       hdMode: profile.hdMode,
       detailLevel: 2,
@@ -4122,6 +4155,7 @@ function gameLoop(now: number): void {
       touchPadVisible: document.body.classList.contains('touch-pad-visible'),
       predictedLocalPos,
       spectateSlot,
+      spectateBottomFrac,
       frozen: paused && appView === 'playing_sp',
       chatMessages: appView === 'playing_mp' ? chatHistory : undefined,
     });
