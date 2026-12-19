@@ -112,12 +112,26 @@ interface ConnectedClient {
   processedSeq: number;
   inputQueue: { seq: number; input: PlayerInput }[];
   pingMs: number;
+  lastActivityMs: number;
   lastChatMs: number;
   lastTauntMs: number;
   lastRoomCreateMs: number;
   msgWindowStart: number;
   msgWindowCount: number;
 }
+
+interface DisconnectedStatRecord {
+  frags: number;
+  assists: number;
+  deaths: number;
+  bestStreak: number;
+  streak: number;
+  faction: LobbyFaction;
+  expiresAt: number;
+}
+
+const CLIENT_TIMEOUT_MS = Math.max(1500, Number(process.env.CLIENT_TIMEOUT_MS || 12000));
+const RECONNECT_GRACE_MS = 60_000;
 
 function cleanText(raw: string | undefined, maxLen: number, fallback = ''): string {
   const s = String(raw ?? '')
@@ -198,6 +212,7 @@ interface Room {
   locked: boolean;
   kickCooldowns: Map<string, number>; // IP -> expiresAt ms
   bannedIps: Set<string>;
+  disconnectedStats: Map<string, DisconnectedStatRecord>; // lowercase name -> 60s reconnect score snapshot
   config: MatchConfig;
   players: Map<string, LobbyPlayer>;
   engine: GameEngine | null;
@@ -528,6 +543,7 @@ function startRoomMatch(room: Room): void {
   }
 
   room.status = 'playing';
+  room.disconnectedStats.clear();
   room.engine = new GameEngine(assets, { ...cfg, preMatchCountdownSec: 3 }, slots);
 
   for (const p of humanList) {
@@ -602,6 +618,19 @@ function leaveRoom(client: ConnectedClient): void {
   room.vote.ballots.delete(client.id);
 
   if (leaving && room.engine && leaving.slotIndex >= 0) {
+    // Save fighter's exact combat stats for 60s so Wi-Fi -> 4G reconnectors keep their score!
+    const unit = room.engine.units[leaving.slotIndex];
+    if (unit && room.status === 'playing') {
+      room.disconnectedStats.set(leaving.name.toLowerCase(), {
+        frags: unit.frags,
+        assists: unit.assists,
+        deaths: unit.deaths,
+        bestStreak: unit.bestStreak,
+        streak: unit.streak,
+        faction: leaving.faction,
+        expiresAt: Date.now() + RECONNECT_GRACE_MS,
+      });
+    }
     room.engine.setHumanSlot(leaving.slotIndex, false, `Bot ${leaving.slotIndex + 1}`);
   }
 
@@ -682,6 +711,7 @@ function handleMessage(client: ConnectedClient, msg: ClientMessage): void {
         locked: false,
         kickCooldowns: new Map(),
         bannedIps: new Set(),
+        disconnectedStats: new Map(),
         config: cfg,
         players: new Map([[client.id, hostPlayer]]),
         engine: null,
@@ -745,6 +775,14 @@ function handleMessage(client: ConnectedClient, msg: ClientMessage): void {
 
       let assignedSlot = -1;
       let joinedMidRound = false;
+      let reconnectedSaved = false;
+      const savedStats = room.disconnectedStats.get(safeName.toLowerCase());
+      const validSavedStats = savedStats && savedStats.expiresAt > Date.now() ? savedStats : null;
+      if (validSavedStats && faction !== 'spectator') {
+        // Restore their exact team faction when reconnecting mid-match
+        faction = validSavedStats.faction;
+      }
+
       if (room.status === 'playing' && room.engine) {
         if (faction !== 'spectator') {
           const m = room.engine.config.mode;
@@ -765,6 +803,11 @@ function handleMessage(client: ConnectedClient, msg: ClientMessage): void {
             assignedSlot = botUnit.id;
             joinedMidRound = waitNextRound;
             room.engine.setHumanSlot(assignedSlot, true, safeName, waitNextRound);
+            if (validSavedStats) {
+              room.engine.restoreUnitStats(assignedSlot, validSavedStats);
+              room.disconnectedStats.delete(safeName.toLowerCase());
+              reconnectedSaved = true;
+            }
           } else {
             // No open bot slots: let them hot-join cleanly as a live Spectator!
             faction = 'spectator';
@@ -788,14 +831,16 @@ function handleMessage(client: ConnectedClient, msg: ClientMessage): void {
         room,
         'SYSTEM',
         'system',
-        `${safeName}${joinTag} joined the arena (${room.players.size}/${room.config.playerCount})!`
+        reconnectedSaved
+          ? `${safeName} reconnected to the arena (${room.players.size}/${room.config.playerCount}) — score restored!`
+          : `${safeName}${joinTag} joined the arena (${room.players.size}/${room.config.playerCount})!`
       );
       broadcastRoomListToIdle();
 
       if (room.status === 'playing' && room.engine) {
         room.engine.announceSystem(
-          `${safeName.toUpperCase()} JOINED!`,
-          'green',
+          reconnectedSaved ? `${safeName.toUpperCase()} RECONNECTED!` : `${safeName.toUpperCase()} JOINED!`,
+          reconnectedSaved ? 'gold' : 'green',
           `${room.players.size}/${room.config.playerCount} PLAYERS${joinTag}`
         );
         send(client.ws, {
@@ -1097,7 +1142,7 @@ const server = http.createServer(async (req, res) => {
           players: humanTotal,
           maxPlayers: Math.max(32, rooms.size * 32),
           rooms: rooms.size,
-          version: '3.1',
+          version: '3.2',
         })
       );
       return;
@@ -1135,7 +1180,7 @@ const server = http.createServer(async (req, res) => {
         players: localHumans,
         maxPlayers: Math.max(32, rooms.size * 32),
         rooms: rooms.size,
-        version: '3.1',
+        version: '3.2',
         lastSeen: now,
       };
       if (!directoryServers.has(selfBase)) list.push(selfEntry);
@@ -1171,7 +1216,7 @@ const server = http.createServer(async (req, res) => {
         players: Math.max(0, Math.min(999, Number(body?.players) || 0)),
         maxPlayers: Math.max(2, Math.min(999, Number(body?.maxPlayers) || 32)),
         rooms: Math.max(0, Math.min(99, Number(body?.rooms) || 0)),
-        version: cleanText(String(body?.version ?? '3.1'), 8, '3.1'),
+        version: cleanText(String(body?.version ?? '3.2'), 8, '3.2'),
         lastSeen: now,
       };
       directoryServers.set(rawUrl, entry);
@@ -1338,6 +1383,7 @@ wss.on('connection', (ws, req) => {
     processedSeq: 0,
     inputQueue: [],
     pingMs: 1,
+    lastActivityMs: Date.now(),
     lastChatMs: 0,
     lastTauntMs: 0,
     lastRoomCreateMs: 0,
@@ -1353,9 +1399,14 @@ wss.on('connection', (ws, req) => {
   });
   send(ws, { type: 'room_list', rooms: getRoomSummaries() });
 
+  ws.on('pong', () => {
+    client.lastActivityMs = Date.now();
+  });
+
   ws.on('message', (raw) => {
     // Per-second anti-flood guard (60 msgs/sec max per client)
     const now = Date.now();
+    client.lastActivityMs = now;
     if (now - client.msgWindowStart >= 1000) {
       client.msgWindowStart = now;
       client.msgWindowCount = 0;
@@ -1377,6 +1428,28 @@ wss.on('connection', (ws, req) => {
     clients.delete(client.id);
   });
 });
+
+// Dead-socket Heartbeat Reaper: detects sudden Wi-Fi drops / sleeping phones even when OS sends no TCP FIN!
+setInterval(() => {
+  const now = Date.now();
+  for (const client of clients.values()) {
+    if (now - client.lastActivityMs > CLIENT_TIMEOUT_MS) {
+      try {
+        client.ws.terminate();
+      } catch {
+        // ignore
+      }
+      leaveRoom(client);
+      clients.delete(client.id);
+    } else if (client.ws.readyState === WebSocket.OPEN) {
+      try {
+        client.ws.ping();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}, Math.min(4000, Math.max(500, Math.floor(CLIENT_TIMEOUT_MS / 3))));
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('\n=================================================');
@@ -1407,7 +1480,7 @@ server.listen(PORT, '0.0.0.0', () => {
             players,
             maxPlayers: Math.max(32, rooms.size * 32),
             rooms: rooms.size,
-            version: '3.1',
+            version: '3.2',
           }),
         });
         clearTimeout(timer);
