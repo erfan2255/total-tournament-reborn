@@ -1657,9 +1657,10 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const bw = 376;
-    const bh = 56;
+    const bh = 50;
     const bx = Math.floor((SCREEN_W - bw) * 0.5);
-    const by = 40; // Anchored cleanly right below the top HUD timer & mode badge!
+    // Anchored cleanly below top timer + ENHANCED/HILL badge across all 3 camera zoom presets!
+    const by = profile.cameraZoom === 'close' ? 60 : 56;
 
     // Authentic dark olive gradient box + black outer + bright gold #d4c918 inner border
     const bg = ctx.createLinearGradient(bx, by, bx, by + bh);
@@ -1750,22 +1751,22 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
 
     // L1 / R1 nav buttons
     ctx.fillStyle = '#2c3a0b';
-    ctx.fillRect(bx + 10, by + 32, 54, 18);
-    ctx.fillRect(bx + bw - 64, by + 32, 54, 18);
+    ctx.fillRect(bx + 10, by + 29, 54, 16);
+    ctx.fillRect(bx + bw - 64, by + 29, 54, 16);
     ctx.strokeStyle = '#7c8f1c';
     ctx.lineWidth = 1;
-    ctx.strokeRect(bx + 10, by + 32, 54, 18);
-    ctx.strokeRect(bx + bw - 64, by + 32, 54, 18);
+    ctx.strokeRect(bx + 10, by + 29, 54, 16);
+    ctx.strokeRect(bx + bw - 64, by + 29, 54, 16);
 
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#e8f5b0';
-    ctx.fillText('◀ L1', bx + 37, by + 41);
-    ctx.fillText('R1 ▶', bx + bw - 37, by + 41);
+    ctx.fillText('◀ L1', bx + 37, by + 37);
+    ctx.fillText('R1 ▶', bx + bw - 37, by + 37);
 
     ctx.font = '14px Impact, sans-serif';
     ctx.fillStyle = '#ffe84d';
-    ctx.fillText(`SPEC: ${targetTxt}`, bx + bw * 0.5, by + 41, bw - 140);
+    ctx.fillText(`SPEC: ${targetTxt}`, bx + bw * 0.5, by + 37, bw - 140);
   };
 
   // ==================== AUTHENTIC RIVETED LIVE SCOREBOARD (HOLD SELECT) ====================
@@ -2303,6 +2304,9 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
         const scaleRatio = SCREEN_W / (vw * packScale);
         beginFrame();
         ctx.setTransform(scaleRatio, 0, 0, scaleRatio, 0, 0);
+        const hhSpecBy = profile.cameraZoom === 'close' ? 60 : 56;
+        const hhMe = mySlot >= 0 ? snapToDraw.units[mySlot] : undefined;
+        const hhSpecVisible = !pad.select && (!hhMe || hhMe.alive !== 1);
         renderer.renderGame(ctx, vw, vh, levelToDraw, snapToDraw, prevSnap, alpha, mySlot, {
           hdMode: profile.hdMode,
           detailLevel: 2,
@@ -2320,6 +2324,7 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
           cameraMode: 'centered',
           touchPadVisible: false,
           spectateSlot: effectiveSpecSlot,
+          spectateBottomFrac: hhSpecVisible ? (hhSpecBy + 50) / SCREEN_H : 0,
           frozen: false,
         });
         if (pad.select) {

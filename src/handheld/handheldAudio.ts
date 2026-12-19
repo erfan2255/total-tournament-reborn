@@ -213,7 +213,14 @@ export class HandheldAudio {
         if (sp.atten <= 0) continue;
         const unit = snap.units[ev.owner];
         if (ev.weapon === 0 && snap.mode === 10 && unit?.infected) {
-          this.playKey(this.pickVariant('zombie_claw_swing', 3), 'sfx', 0.82 * sp.atten, sp.pan, 80);
+          this.playKey(
+            this.pickVariant('zombie_claw_swing', 5),
+            'sfx',
+            0.88 * sp.atten,
+            sp.pan,
+            240,
+            0.92 + Math.random() * 0.16
+          );
         } else if (ev.weapon === 0) {
           this.playKey('wpn_chainsaw', 'sfx', 0.62 * sp.atten, sp.pan, 120);
         } else if (ev.weapon === 1) {
