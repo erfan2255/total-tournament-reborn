@@ -728,7 +728,19 @@ function handleMessage(client: ConnectedClient, msg: ClientMessage): void {
         return;
       }
       leaveRoom(client);
-      const safeName = cleanText(msg.playerName, 14, 'PLAYER');
+      const baseName = cleanText(msg.playerName, 14, 'PLAYER');
+      let safeName = baseName;
+      const existingNames = new Set(Array.from(room.players.values(), (p) => p.name.toUpperCase()));
+      if (existingNames.has(safeName.toUpperCase())) {
+        for (let suffix = 2; suffix <= 99; suffix++) {
+          const tag = ` ${suffix}`;
+          const candidate = `${baseName.slice(0, Math.max(1, 14 - tag.length))}${tag}`;
+          if (!existingNames.has(candidate.toUpperCase())) {
+            safeName = candidate;
+            break;
+          }
+        }
+      }
       let faction = normalizeFaction(msg.faction);
 
       let assignedSlot = -1;
