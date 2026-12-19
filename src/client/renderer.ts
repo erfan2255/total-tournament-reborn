@@ -476,13 +476,13 @@ export class GameRenderer {
   private triggerWeaponRecoil(unitId: number, weapon: number): void {
     const s = this.getWeaponSpring(unitId);
     if (weapon === 0) {
-      // Chainsaw / Melee lunge & gritty torque kick
-      s.kickX = Math.min(2.4, s.kickX + 1.1);
-      s.kickVx = 10;
-      s.rot = Math.max(-0.14, s.rot - 0.04);
-      s.stiffness = 300;
-      s.damping = 24;
-      s.rotStiffness = 260;
+      // Chainsaw / Melee: grounded steady motor lunge (natural mechanical weight, zero frantic arm jitter!)
+      s.kickX = Math.min(1.1, s.kickX + 0.42);
+      s.kickVx = 3.2;
+      s.rot = Math.max(-0.07, s.rot - 0.018);
+      s.stiffness = 140;
+      s.damping = 22;
+      s.rotStiffness = 150;
       s.rotDamping = 22;
     } else if (weapon === 1) {
       // Machinegun: snappy rapid chatter back-and-forth + tight vertical tremor
@@ -6542,13 +6542,13 @@ export class GameRenderer {
             let sawRot = 0;
             if (u.weapon === 0) {
               if (u.animState === 2) {
-                const bite = u.meleeHit > 0 ? 1.45 : 1.0;
-                sawX = 1.4 + Math.sin(nowMs * 0.12 + u.id) * 0.95 * bite;
-                sawY = Math.cos(nowMs * 0.14 + u.id) * 0.85 * bite;
-                sawRot = -0.105;
+                const bite = u.meleeHit > 0 ? 1.55 : 1.0;
+                sawX = 1.1 + Math.sin(nowMs * 0.048 + u.id) * 0.42 * bite;
+                sawY = Math.cos(nowMs * 0.056 + u.id) * 0.36 * bite;
+                sawRot = -0.075;
               } else {
-                sawX = Math.sin(nowMs * 0.055 + u.id) * 0.28;
-                sawY = Math.cos(nowMs * 0.068 + u.id) * 0.22;
+                sawX = Math.sin(nowMs * 0.032 + u.id) * 0.2;
+                sawY = Math.cos(nowMs * 0.038 + u.id) * 0.16;
               }
             }
 

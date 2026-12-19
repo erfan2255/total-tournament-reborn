@@ -1096,6 +1096,7 @@ function syncMpHostUi(): void {
 function setPaused(val: boolean): void {
   if (postMatchShown) return;
   paused = val;
+  if (paused) audio?.stopChainsawLoop();
   if (!paused) {
     scoreboardFromPause = false;
     showScoreboard = false;
@@ -1374,6 +1375,7 @@ function setAppView(view: AppView): void {
   setTauntPickerOpen(false);
 
   const isPlaying = view === 'playing_sp' || view === 'playing_mp';
+  if (!isPlaying) audio?.stopChainsawLoop();
   hudCornerHint.classList.toggle('hidden', !isPlaying);
   clearTouchInputs();
   syncTouchUi();
@@ -1645,13 +1647,15 @@ function processSnapshotAudioAndEvents(snap: GameSnapshot): void {
     if (snap.fxEvents && snap.fxEvents.length > 0) {
       for (const fx of snap.fxEvents) {
         if (fx.kind === 'fire') {
-          const isZombieMelee = snap.mode === 10 && fx.weapon === 0 && !!snap.units[fx.owner]?.infected;
+          const attacker = snap.units[fx.owner];
+          const isZombieMelee = snap.mode === 10 && fx.weapon === 0 && !!attacker?.infected;
+          const zLifeKey = `${snap.round ?? 1}_${attacker?.deaths ?? 0}`;
           if (fx.owner === mySlot) {
-            if (isZombieMelee) audio.playZombieClawSwing(1.0, 0);
+            if (isZombieMelee) audio.playZombieClawSwing(1.0, 0, fx.owner, zLifeKey);
             else audio.playWeaponFire(fx.weapon, 1.0, 0);
           } else {
             const sp = calcSpatial(fx.x, fx.y, 440);
-            if (isZombieMelee) audio.playZombieClawSwing(sp.gain * 0.72, sp.pan);
+            if (isZombieMelee) audio.playZombieClawSwing(sp.gain * 0.72, sp.pan, fx.owner, zLifeKey);
             else audio.playWeaponFire(fx.weapon, sp.gain * 0.52, sp.pan);
           }
         } else if (fx.kind === 'hit') {

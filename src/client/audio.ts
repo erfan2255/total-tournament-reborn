@@ -404,14 +404,92 @@ export class RetroMidiAudio {
     this.musicDuck.gain.linearRampToValueAtTime(1.0, now + durationSec + 0.25);
   }
 
+  private chainsawLoopSrc: AudioBufferSourceNode | null = null;
+  private chainsawLoopGain: GainNode | null = null;
+  private chainsawLoopPan: StereoPannerNode | null = null;
+  private chainsawStopTimer: number | null = null;
+
+  /** Smoothly stops the continuous looping Chainsaw motor sound */
+  stopChainsawLoop(): void {
+    if (this.chainsawStopTimer !== null) {
+      window.clearTimeout(this.chainsawStopTimer);
+      this.chainsawStopTimer = null;
+    }
+    const src = this.chainsawLoopSrc;
+    const gain = this.chainsawLoopGain;
+    this.chainsawLoopSrc = null;
+    this.chainsawLoopGain = null;
+    this.chainsawLoopPan = null;
+    if (src && gain && this.ctx) {
+      const now = this.ctx.currentTime;
+      try {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+        gain.gain.linearRampToValueAtTime(0.0001, now + 0.065);
+        src.stop(now + 0.075);
+      } catch {
+        try { src.stop(); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  private pumpChainsawLoop(gainScale: number, pan: number): void {
+    const ctx = this.ensureContext();
+    const buf = this.decoded.get('wpn_chainsaw');
+    if (!ctx || !this.sfxBus || !buf) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    const targetVol = Math.max(0.05, Math.min(1.2, gainScale * 0.85));
+    const clampedPan = Math.max(-0.85, Math.min(0.85, pan));
+    const now = ctx.currentTime;
+
+    if (!this.chainsawLoopSrc || !this.chainsawLoopGain) {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.loopStart = Math.min(0.08, buf.duration * 0.12);
+      src.loopEnd = Math.max(src.loopStart + 0.16, buf.duration - 0.08);
+      src.playbackRate.value = 0.98 + Math.random() * 0.04;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(targetVol, now + 0.035);
+
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(clampedPan, now);
+        src.connect(panner);
+        panner.connect(gain);
+        this.chainsawLoopPan = panner;
+      } else {
+        src.connect(gain);
+        this.chainsawLoopPan = null;
+      }
+      gain.connect(this.sfxBus);
+      src.start(now, 0);
+      this.chainsawLoopSrc = src;
+      this.chainsawLoopGain = gain;
+    } else {
+      // Already roaring — smoothly track spatial gain & pan without restarting!
+      this.chainsawLoopGain.gain.setTargetAtTime(targetVol, now, 0.03);
+      if (this.chainsawLoopPan) {
+        this.chainsawLoopPan.pan.setTargetAtTime(clampedPan, now, 0.03);
+      }
+    }
+
+    if (this.chainsawStopTimer !== null) window.clearTimeout(this.chainsawStopTimer);
+    this.chainsawStopTimer = window.setTimeout(() => {
+      this.stopChainsawLoop();
+    }, 240);
+  }
+
   // ---- Combat & World SFX ----
 
   playWeaponFire(weapon: number, gainScale = 1.0, pan = 0): void {
     if (!this.enabled || gainScale <= 0.05) return;
     switch (weapon) {
-      case 0: // Chainsaw
-        if (!this.canTrigger('wpn_0', 220)) return;
-        this.playBuffer('wpn_chainsaw', 'sfx', gainScale * 0.85, pan, 0.04);
+      case 0: // Chainsaw — seamless continuous roaring loop while held!
+        this.pumpChainsawLoop(gainScale, pan);
         break;
       case 1: // Machinegun
         if (!this.canTrigger('wpn_1', 55)) return;
@@ -561,12 +639,13 @@ export class RetroMidiAudio {
     this.playBuffer('grenade_explode', 'sfx', gainScale * 1.08, pan, 0.04);
   }
 
-  private lastZombieSwingIdx = -1;
+  private zombieVoices = new Map<number, { lifeKey: string; idx: number }>();
 
-  /** Feral zombie lunge snarl/roar/hiss attack vocal on melee strike (replaces Chainsaw buzz for Infected Mutants!) */
-  playZombieClawSwing(gainScale = 1.0, pan = 0): void {
+  /** Per-zombie consistent feral voice per life (re-rolls randomly on death/respawn or next round!) */
+  playZombieClawSwing(gainScale = 1.0, pan = 0, ownerId = -1, lifeKey = ''): void {
     if (!this.enabled || gainScale <= 0.08) return;
-    if (!this.canTrigger('zombie_swing', 260)) return;
+    const gateKey = ownerId >= 0 ? `zombie_swing_${ownerId}` : 'zombie_swing';
+    if (!this.canTrigger(gateKey, 300)) return;
     const keys: StudioSfxKey[] = [
       'zombie_claw_swing_1',
       'zombie_claw_swing_2',
@@ -574,16 +653,28 @@ export class RetroMidiAudio {
       'zombie_claw_swing_4',
       'zombie_claw_swing_5',
     ];
-    let idx = Math.floor(Math.random() * keys.length);
-    if (idx === this.lastZombieSwingIdx) idx = (idx + 1 + Math.floor(Math.random() * (keys.length - 1))) % keys.length;
-    this.lastZombieSwingIdx = idx;
+    let idx: number;
+    if (ownerId >= 0) {
+      const prev = this.zombieVoices.get(ownerId);
+      if (prev && prev.lifeKey === lifeKey) {
+        idx = prev.idx;
+      } else {
+        idx = Math.floor(Math.random() * keys.length);
+        if (prev && idx === prev.idx) {
+          idx = (idx + 1 + Math.floor(Math.random() * (keys.length - 1))) % keys.length;
+        }
+        this.zombieVoices.set(ownerId, { lifeKey, idx });
+      }
+    } else {
+      idx = Math.floor(Math.random() * keys.length);
+    }
     const pick = keys[idx];
     if (this.decoded.has(pick)) {
-      this.playBuffer(pick, 'sfx', gainScale * 0.98, pan, 0.09);
+      this.playBuffer(pick, 'sfx', gainScale * 0.98, pan, 0.04);
       return;
     }
     if (this.decoded.has('zombie_infect')) {
-      this.playBuffer('zombie_infect', 'sfx', gainScale * 0.9, pan, 0.1);
+      this.playBuffer('zombie_infect', 'sfx', gainScale * 0.9, pan, 0.06);
       return;
     }
     this.playBioOutbreak(gainScale * 0.75, pan);
