@@ -3258,13 +3258,54 @@ body.is-spectating .touch-right-cluster {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   transform: scale(var(--touch-scale, 1));
   transform-origin: bottom left;
+}
+
+/* Integrated UP-JUMP Pad perched directly above Left/Right Rocker for seamless 8-way slide & double-jump! */
+.t-btn.t-jump-pad {
+  width: 112px;
+  height: 46px;
+  border-radius: 12px 12px 6px 6px;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 2px,
+      transparent 2px,
+      transparent 5px
+    ),
+    linear-gradient(180deg, rgba(76, 118, 12, 0.88) 0%, rgba(36, 61, 4, 0.92) 100%);
+  box-shadow:
+    0 3px 0 #000,
+    0 5px 14px rgba(0, 0, 0, 0.6),
+    inset 0 2px 0 rgba(168, 224, 48, 0.65),
+    inset 0 0 0 2px #d4c918;
+  pointer-events: none;
+}
+
+.t-btn.t-jump-pad svg {
+  width: 26px;
+  height: 22px;
+}
+
+.t-btn.t-jump-pad .t-tag {
+  font-size: 9px;
+  margin-top: 0;
+}
+
+.t-btn.t-jump-pad.pressed {
+  transform: translateY(2px) scale(0.96);
+  background: linear-gradient(180deg, #86c414 0%, #4d7a06 100%);
+  box-shadow:
+    0 1px 0 #000,
+    0 0 18px rgba(170, 238, 60, 0.8),
+    inset 0 0 0 2.5px #fff8c4;
 }
 
 .touch-dpad-rocker {
@@ -3375,20 +3416,21 @@ body.is-spectating .touch-right-cluster {
   margin-top: 1px;
 }
 
-/* Look Down Button */
+/* Taller Ergonomic Drop-Through / Look Down Button */
 .t-btn.t-down {
-  width: 64px;
-  height: 30px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, rgba(46, 70, 9, 0.78) 0%, rgba(20, 32, 3, 0.85) 100%);
+  width: 102px;
+  height: 44px;
+  border-radius: 6px 6px 12px 12px;
+  background: linear-gradient(180deg, rgba(46, 70, 9, 0.84) 0%, rgba(20, 32, 3, 0.90) 100%);
   box-shadow:
-    0 3px 0 #000,
+    0 4px 0 #000,
     inset 0 1px 0 #82a820,
-    inset 0 0 0 1.5px rgba(212, 201, 24, 0.55);
+    inset 0 0 0 1.5px rgba(212, 201, 24, 0.6);
+  pointer-events: none;
 }
 
 .t-btn.t-down svg {
-  width: 22px;
+  width: 26px;
   height: 22px;
 }
 
@@ -3398,11 +3440,11 @@ body.is-spectating .touch-right-cluster {
   box-shadow: 0 1px 0 #000, inset 0 0 0 2px #ffe84d;
 }
 
-/* Right Thumb Ergonomic Combat Arc */
+/* Right Thumb Clean 3-Button Pro Combat Cluster (Fire + adjacent WPN + FRAG above) */
 .touch-right-cluster {
   position: relative;
-  width: 176px;
-  height: 150px;
+  width: 170px;
+  height: 152px;
   pointer-events: none;
   transform: scale(var(--touch-scale, 1));
   transform-origin: bottom right;
@@ -3413,8 +3455,8 @@ body.is-spectating .touch-right-cluster {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 86px;
-  height: 86px;
+  width: 90px;
+  height: 90px;
   border-radius: 18px;
   background:
     repeating-linear-gradient(
@@ -3433,8 +3475,8 @@ body.is-spectating .touch-right-cluster {
 }
 
 .t-btn.t-fire svg {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
 }
 
 .t-btn.t-fire .t-tag {
@@ -3451,63 +3493,25 @@ body.is-spectating .touch-right-cluster {
     inset 0 0 0 3px #fff8c4;
 }
 
-/* JUMP Booster (Ergonomic Left-Arc of Fire) */
-.t-btn.t-jump {
+/* WEAPON Swap (Ergonomically perched directly LEFT of Fire for instant hold-fire + swap!) */
+.t-btn.t-wpn {
   position: absolute;
   left: 4px;
   bottom: 10px;
-  width: 72px;
-  height: 72px;
-  border-radius: 15px;
-  background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(0, 0, 0, 0.14) 0px,
-      rgba(0, 0, 0, 0.14) 2px,
-      transparent 2px,
-      transparent 5px
-    ),
-    linear-gradient(180deg, rgba(76, 118, 12, 0.88) 0%, rgba(36, 61, 4, 0.92) 100%);
-  box-shadow:
-    0 4px 0 #000,
-    0 6px 18px rgba(0, 0, 0, 0.65),
-    inset 0 2px 0 rgba(168, 224, 48, 0.65),
-    inset 0 0 0 2px #d4c918;
-}
-
-.t-btn.t-jump svg {
-  width: 34px;
-  height: 34px;
-}
-
-.t-btn.t-jump.pressed {
-  transform: translateY(3px) scale(0.93);
-  background: linear-gradient(180deg, #86c414 0%, #4d7a06 100%);
-  box-shadow:
-    0 1px 0 #000,
-    0 0 18px rgba(170, 238, 60, 0.75),
-    inset 0 0 0 2.5px #fff8c4;
-}
-
-/* WEAPON Swap (Perched Above Fire) */
-.t-btn.t-wpn {
-  position: absolute;
-  right: 12px;
-  top: 0;
-  width: 60px;
-  height: 52px;
-  border-radius: 11px;
-  background: linear-gradient(180deg, rgba(64, 79, 26, 0.86) 0%, rgba(28, 37, 10, 0.92) 100%);
+  width: 68px;
+  height: 64px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(64, 79, 26, 0.88) 0%, rgba(28, 37, 10, 0.94) 100%);
   box-shadow:
     0 4px 0 #000,
     0 6px 16px rgba(0, 0, 0, 0.6),
     inset 0 2px 0 rgba(154, 179, 86, 0.6),
-    inset 0 0 0 1.5px #c7be00;
+    inset 0 0 0 2px #c7be00;
 }
 
 .t-btn.t-wpn svg {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
 }
 
 .t-btn.t-wpn.pressed {
@@ -3519,15 +3523,15 @@ body.is-spectating .touch-right-cluster {
     inset 0 0 0 2px #fff8c4;
 }
 
-/* FRAG Grenade Throw (Perched Left of WPN, Above Jump) */
+/* FRAG Grenade Throw (Cleanly perched ABOVE Fire!) */
 .t-btn.t-frag {
   position: absolute;
-  left: 16px;
-  top: 4px;
-  width: 56px;
-  height: 48px;
-  border-radius: 11px;
-  background: linear-gradient(180deg, rgba(84, 102, 22, 0.88) 0%, rgba(36, 48, 8, 0.94) 100%);
+  right: 12px;
+  top: 0;
+  width: 66px;
+  height: 54px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(84, 102, 22, 0.90) 0%, rgba(36, 48, 8, 0.95) 100%);
   box-shadow:
     0 4px 0 #000,
     0 6px 16px rgba(0, 0, 0, 0.6),
@@ -3535,8 +3539,8 @@ body.is-spectating .touch-right-cluster {
 }
 
 .t-btn.t-frag svg {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
 }
 
 .t-btn.t-frag.pressed {
@@ -3889,12 +3893,22 @@ body.is-spectating .touch-right-cluster {
 }
 
 .touch-left-cluster {
-    gap: 5px;
+    gap: 4px;
+  }
+
+  .t-btn.t-jump-pad {
+    width: 98px;
+    height: 40px;
+  }
+
+  .t-btn.t-jump-pad svg {
+    width: 22px;
+    height: 18px;
   }
 
   .t-pad {
     width: 70px;
-    height: 60px;
+    height: 58px;
   }
 
   .t-pad svg {
@@ -3903,60 +3917,49 @@ body.is-spectating .touch-right-cluster {
   }
 
   .t-btn.t-down {
-    width: 56px;
-    height: 24px;
+    width: 92px;
+    height: 38px;
   }
 
   .touch-right-cluster {
-    width: 158px;
-    height: 132px;
+    width: 152px;
+    height: 136px;
   }
 
   .t-btn.t-fire {
-    width: 78px;
-    height: 78px;
+    width: 82px;
+    height: 82px;
     border-radius: 16px;
   }
 
   .t-btn.t-fire svg {
-    width: 40px;
-    height: 40px;
-  }
-
-  .t-btn.t-jump {
-    width: 64px;
-    height: 64px;
-    bottom: 6px;
-    left: 2px;
-    border-radius: 13px;
-  }
-
-  .t-btn.t-jump svg {
-    width: 30px;
-    height: 30px;
+    width: 42px;
+    height: 42px;
   }
 
   .t-btn.t-wpn {
-    width: 52px;
-    height: 44px;
-    right: 12px;
+    width: 60px;
+    height: 56px;
+    left: 2px;
+    bottom: 8px;
+    border-radius: 12px;
   }
 
   .t-btn.t-wpn svg {
-    width: 23px;
-    height: 23px;
+    width: 26px;
+    height: 26px;
   }
 
   .t-btn.t-frag {
-    width: 48px;
-    height: 42px;
-    left: 10px;
-    top: 2px;
+    width: 58px;
+    height: 46px;
+    right: 10px;
+    top: 0;
   }
 
   .t-btn.t-frag svg {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
   }
 
   .ingame-chat-box {

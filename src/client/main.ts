@@ -529,6 +529,7 @@ const btnGoLandscape = document.getElementById('btn-go-landscape')!;
 const btnDismissRotate = document.getElementById('btn-dismiss-rotate')!;
 const touchLeftCluster = document.getElementById('touch-left-cluster')!;
 const touchDpadZone = document.getElementById('touch-dpad-zone')!;
+const tPadUp = touchLeftCluster.querySelector<HTMLElement>('.t-jump-pad')!;
 const tPadLeft = touchDpadZone.querySelector<HTMLElement>('.t-left')!;
 const tPadRight = touchDpadZone.querySelector<HTMLElement>('.t-right')!;
 const tPadDown = touchLeftCluster.querySelector<HTMLElement>('.t-down')!;
@@ -1253,8 +1254,10 @@ function haptic(ms = 10): void {
 
 function clearTouchInputs(): void {
   touchDown.clear();
+  tPadUp.classList.remove('pressed');
   tPadLeft.classList.remove('pressed');
   tPadRight.classList.remove('pressed');
+  tPadDown.classList.remove('pressed');
   touchControls.querySelectorAll('.t-btn.pressed').forEach((el) => el.classList.remove('pressed'));
 }
 
@@ -2400,7 +2403,7 @@ async function scanGlobalServers(): Promise<void> {
         <div>
           <span class="region-badge ${regCls}">${escapeHtml(reg)}</span>
           <strong>${escapeHtml(srv.name)}</strong>
-          <div class="arcade-row-sub">${srv.players}/${srv.maxPlayers} PLAYERS &bull; ${srv.rooms} ROOMS &bull; V${escapeHtml(srv.version || '3.1')}</div>
+          <div class="arcade-row-sub">${srv.players}/${srv.maxPlayers} PLAYERS &bull; ${srv.rooms} ROOMS &bull; V${escapeHtml(srv.version || '3.2')}</div>
         </div>
         <div>
           <span class="srv-ping ${pingCls}">${pingText}</span>
@@ -2585,6 +2588,54 @@ function isStaticCdnHost(): boolean {
 }
 
 function setupMultiplayer(): void {
+  // Seamless Auto-Reconnect State (survives Wi-Fi -> 4G drops and restores live match + exact score!)
+  let lastActiveMpSession: {
+    serverUrl: string;
+    roomCode: string;
+    password: string;
+    faction: LobbyFaction;
+  } | null = null;
+  let reconnectTimer = 0;
+  let reconnectAttempts = 0;
+  let isAutoReconnecting = false;
+
+  const cancelAutoReconnect = (): void => {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = 0;
+    }
+    reconnectAttempts = 0;
+    isAutoReconnecting = false;
+  };
+
+  const triggerAutoReconnectAttempt = (): void => {
+    if (!lastActiveMpSession || net.isP2P) {
+      cancelAutoReconnect();
+      return;
+    }
+    if (net.status === 'connected' || net.status === 'connecting') return;
+    if (reconnectAttempts >= 10) {
+      lastActiveMpSession = null;
+      cancelAutoReconnect();
+      showMpError('RECONNECT FAILED — SERVER UNREACHABLE');
+      return;
+    }
+    reconnectAttempts++;
+    isAutoReconnecting = true;
+    showMpError(`CONNECTION LOST — RECONNECTING (${reconnectAttempts}/10)...`);
+    net.connect(lastActiveMpSession.serverUrl || undefined);
+  };
+
+  window.addEventListener('online', () => {
+    if (lastActiveMpSession && net.status === 'disconnected' && !net.isP2P) {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = 0;
+      }
+      triggerAutoReconnectAttempt();
+    }
+  });
+
   net = new MultiplayerClient({
     onStatusChange: (status) => {
       const p2pStandby = status === 'disconnected' && !mpServerUrl.value.trim() && isStaticCdnHost();
@@ -2594,7 +2645,9 @@ function setupMultiplayer(): void {
             ? 'P2P LIVE'
             : 'ONLINE'
           : status === 'connecting'
-            ? 'CONNECTING...'
+            ? isAutoReconnecting
+              ? 'RECONNECTING...'
+              : 'CONNECTING...'
             : p2pStandby
               ? 'P2P READY'
               : 'OFFLINE';
@@ -2608,12 +2661,24 @@ function setupMultiplayer(): void {
               : 'offline'
       }`;
       if (status === 'disconnected') {
+        const droppedRoom = currentRoom && !net.isP2P ? lastActiveMpSession : (isAutoReconnecting ? lastActiveMpSession : null);
         currentRoom = null;
         mpRoomView.classList.add('hidden');
         mpBrowserView.classList.remove('hidden');
         mpBrowserActions.classList.remove('hidden');
         if (appView === 'playing_mp') {
           setAppView('mp_lobby');
+        }
+        if (droppedRoom && !net.isP2P && reconnectAttempts < 10) {
+          isAutoReconnecting = true;
+          showMpError(`CONNECTION LOST — AUTO-RECONNECTING TO [${droppedRoom.roomCode}]...`);
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = window.setTimeout(() => {
+            reconnectTimer = 0;
+            triggerAutoReconnectAttempt();
+          }, 2000);
+        } else if (appView === 'mp_lobby' && isAutoReconnecting) {
+          cancelAutoReconnect();
           showMpError('DISCONNECTED FROM SERVER');
         }
       }
@@ -2631,6 +2696,13 @@ function setupMultiplayer(): void {
         });
       }
       net.listRooms();
+      if (isAutoReconnecting && lastActiveMpSession) {
+        const sess = lastActiveMpSession;
+        cancelAutoReconnect();
+        mpJoinCode.value = sess.roomCode;
+        net.joinRoom(sess.roomCode, mpName.value.trim() || profile.callsign, sess.faction, sess.password);
+        return;
+      }
       if (pendingInviteCode) {
         const code = pendingInviteCode;
         pendingInviteCode = null;
@@ -2640,12 +2712,23 @@ function setupMultiplayer(): void {
     },
     onRoomList: (rooms) => renderRoomList(rooms),
     onRoomState: (room) => {
+      if (!net.isP2P) {
+        const me = room.players.find((p) => p.clientId === net.clientId);
+        lastActiveMpSession = {
+          serverUrl: mpServerUrl.value.trim(),
+          roomCode: room.code,
+          password: mpJoinPass.value.trim(),
+          faction: me?.faction ?? mpHostState.faction,
+        };
+      }
       renderRoomState(room);
       if (room.status === 'lobby' && appView === 'playing_mp') {
         setAppView('mp_lobby');
       }
     },
     onRoomLeft: () => {
+      lastActiveMpSession = null;
+      cancelAutoReconnect();
       currentRoom = null;
       chatHistory = [];
       rmChatLog.innerHTML = '';
@@ -3703,26 +3786,51 @@ function wireEvents(): void {
     { passive: false }
   );
 
-  // Pro Multi-Touch Unified 3-Way Sliding Rocker D-Pad (Seamless Left <-> Right <-> Down Thumb Glide!)
+  // Pro Multi-Touch Unified 8-Way Sliding D-Pad (Left <-> Right <-> Up-Jump / Double-Jump <-> Taller Down!)
+  // Slide thumb UP while running Left/Right to jump; dip slightly & push back UP without lifting finger for instant Double-Jump!
   let dpadPointerId: number | null = null;
   const applyLeftCluster = (clientX: number, clientY: number, isInitialTap: boolean): void => {
     const dpadRect = touchDpadZone.getBoundingClientRect();
+    const upRect = tPadUp.getBoundingClientRect();
     const downRect = tPadDown.getBoundingClientRect();
     const centerX = dpadRect.left + dpadRect.width * 0.5;
     const isLeft = clientX < centerX;
-    const isDownZone = clientY >= dpadRect.bottom - 4;
+
     const prevLeft = touchDown.has('left');
     const prevRight = touchDown.has('right');
+    const prevJump = touchDown.has('jump');
     const prevDown = touchDown.has('down');
 
-    // When spectating (dead during cooldown, LMS, or Spectator), tapping left/right switches target
-    if (isInitialTap && isSpectatingNow() && !isDownZone) {
+    // Crisp 6px hysteresis band on Jump threshold so dip-and-push Double-Jump feels razor-sharp with zero edge jitter!
+    const jumpEnterY = dpadRect.top + 5;
+    const jumpExitY = dpadRect.top + 11;
+    const isJumpZone = prevJump ? clientY <= jumpExitY : clientY <= jumpEnterY;
+
+    const downEnterY = dpadRect.bottom - 5;
+    const downExitY = dpadRect.bottom - 11;
+    const isDownZone = !isJumpZone && (prevDown ? clientY >= downExitY : clientY >= downEnterY);
+
+    // When spectating, tapping left/right cycles camera target
+    if (isInitialTap && isSpectatingNow() && !isDownZone && !isJumpZone) {
       cycleSpectate(isLeft ? -1 : 1);
       haptic(10);
       return;
     }
 
-    // Seamless Down trigger: slide thumb down onto ▼ without lifting finger (and slide back up to release!)
+    // Seamless UP-JUMP trigger (supports both vertical straight jump & diagonal Up-Left / Up-Right running jumps + mid-air double-jump!)
+    if (isJumpZone) {
+      touchDown.add('jump');
+      if (!prevJump) {
+        jumpPulse = true;
+        haptic(9);
+      }
+      tPadUp.classList.add('pressed');
+    } else {
+      touchDown.delete('jump');
+      tPadUp.classList.remove('pressed');
+    }
+
+    // Seamless TALL DOWN trigger (drop-through / look down)
     if (isDownZone) {
       touchDown.add('down');
       if (!prevDown) {
@@ -3735,10 +3843,11 @@ function wireEvents(): void {
       tPadDown.classList.remove('pressed');
     }
 
-    // Horizontal direction: full Left/Right on upper rocker; centered on ▼ drops straight down,
-    // while diagonal Down-Left / Down-Right lets pro players keep running while dropping through platforms!
-    const deadCenterDown = isDownZone && Math.abs(clientX - centerX) <= Math.max(24, downRect.width * 0.42);
-    if (deadCenterDown) {
+    // Horizontal direction: dead-center on ▲ or ▼ goes straight up/down,
+    // while diagonal Up-Left / Up-Right / Down-Left / Down-Right keeps full horizontal momentum!
+    const deadCenterUp = isJumpZone && Math.abs(clientX - centerX) <= Math.max(20, upRect.width * 0.24);
+    const deadCenterDown = isDownZone && Math.abs(clientX - centerX) <= Math.max(24, downRect.width * 0.34);
+    if (deadCenterUp || deadCenterDown) {
       touchDown.delete('left');
       touchDown.delete('right');
       tPadLeft.classList.remove('pressed');
@@ -3748,13 +3857,13 @@ function wireEvents(): void {
       touchDown.delete('right');
       tPadLeft.classList.add('pressed');
       tPadRight.classList.remove('pressed');
-      if (!prevLeft) haptic(8);
+      if (!prevLeft) haptic(7);
     } else {
       touchDown.add('right');
       touchDown.delete('left');
       tPadRight.classList.add('pressed');
       tPadLeft.classList.remove('pressed');
-      if (!prevRight) haptic(8);
+      if (!prevRight) haptic(7);
     }
   };
 
@@ -3782,7 +3891,9 @@ function wireEvents(): void {
     dpadPointerId = null;
     touchDown.delete('left');
     touchDown.delete('right');
+    touchDown.delete('jump');
     touchDown.delete('down');
+    tPadUp.classList.remove('pressed');
     tPadLeft.classList.remove('pressed');
     tPadRight.classList.remove('pressed');
     tPadDown.classList.remove('pressed');
@@ -3791,10 +3902,10 @@ function wireEvents(): void {
   touchLeftCluster.addEventListener('pointercancel', releaseDpad);
   touchLeftCluster.addEventListener('lostpointercapture', releaseDpad);
 
-  // Multi-Touch Action Buttons (Fire, Jump, Weapon Swap, Frag Grenade) with Pointer Capture
+  // Multi-Touch Right Combat Cluster (Fire, Weapon Swap, Frag Grenade) with Pointer Capture
   touchControls.querySelectorAll<HTMLButtonElement>('.t-btn').forEach((btn) => {
     const key = btn.dataset.key!;
-    if (key === 'down') return; // Handled seamlessly by unified 3-way #touch-left-cluster thumb glide!
+    if (key === 'down' || key === 'jump') return; // Handled seamlessly by unified 8-way #touch-left-cluster thumb glide!
     const activeIds = new Set<number>();
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
