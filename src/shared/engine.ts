@@ -1050,8 +1050,10 @@ export class GameEngine {
     shuffle(uninfected);
 
     const totalUnits = this.units.length;
-    const desiredAlphas = totalUnits >= 26 ? 4 : totalUnits >= 18 ? 3 : totalUnits >= 10 ? 2 : 1;
-    const alphaCount = Math.min(Math.max(1, uninfected.length - 1), desiredAlphas);
+    // Classic tense Outbreak balance: 1 Alpha (<10 players) or 1 Alpha + 1 Regular Infected (10+ players, max 2)
+    // so even 32-player Infection matches build thrilling survival tension instead of ending too fast!
+    const desiredStarting = totalUnits >= 10 ? 2 : 1;
+    const alphaCount = Math.min(Math.max(1, uninfected.length - 1), desiredStarting);
     const chosen: number[] = [];
 
     // Round 1 ONLY: honor humans who selected MUTANT in setup / MP lobby (capped fairly to alphaCount)!
@@ -1073,9 +1075,11 @@ export class GameEngine {
     }
 
     const names: string[] = [];
-    for (const id of chosen) {
+    for (let idx = 0; idx < chosen.length; idx++) {
+      const id = chosen[idx];
       const u = this.units[id];
-      u.isAlphaMutant = true;
+      // First chosen is the Alpha Mutant (280 HP); second (in 10+ rooms) is a Regular Infected (160 HP)!
+      u.isAlphaMutant = idx === 0;
       this.applyInfectedLoadout(u);
       u.hp = u.maxHp;
       u.alive = 1;
@@ -1447,6 +1451,20 @@ export class GameEngine {
       this.inputs.delete(slot);
       u.aiState = [0, 0, 0, 1];
     }
+  }
+
+  /** Restore a reconnecting player's exact combat stats (within server's 60s reconnect grace window). */
+  restoreUnitStats(
+    slot: number,
+    stats: { frags: number; assists: number; deaths: number; bestStreak: number; streak: number }
+  ): void {
+    const u = this.units[slot];
+    if (!u) return;
+    u.frags = Math.max(0, stats.frags);
+    u.assists = Math.max(0, stats.assists);
+    u.deaths = Math.max(0, stats.deaths);
+    u.bestStreak = Math.max(0, stats.bestStreak);
+    u.streak = Math.max(0, stats.streak);
   }
 
   triggerTaunt(slot: number, customText?: string): void {
