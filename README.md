@@ -191,6 +191,20 @@ Open **`http://localhost:3000`** in your browser!
 
 ---
 
+## ☕ Support the Project
+
+Total Tournament Reborn is **100% free and open-source** — built with love as a solo passion project (HD remaster artwork, 60 FPS engine, netcode, smart bots, and native retro handheld port). If it brought back great 2008 memories and you'd like to buy me a coffee, even **$2–$3** means a lot and helps keep future updates coming! 💛
+
+| Network / Coin | Wallet Address |
+| :--- | :--- |
+| **USDT (TRC20 / Tron)** | `TG9PsjzacXMPZ9mCZ3Lcoh95YAGm7NQbN7` |
+| **TON / USDT (TON Network)** | `UQBDba-ePXPAZgVF6t43fMalSalwTv3PN21x8infHezNqL8D` |
+| **Litecoin (LTC)** | `ltc1q6k99qrctc4htfctjmfwe4yxu4zpmwumfknu8qt` |
+
+*(No pressure at all — starring the repo ⭐, sharing the game with friends, or joining our [Discord](https://discord.gg/c2fc4bZc3K) & [Telegram](https://t.me/totaltournament) helps just as much!)*
+
+---
+
 ## License, Credits & Disclaimer
 
 - **Source Code License ([`LICENSE`](LICENSE)):** All original source code in this repository (`src/`, `master-server/`, `scripts/`, UI, netcode, AI, audio engine, and custom modes) is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — Copyright © 2026 **[@erfan2255](https://github.com/erfan2255)**. Anyone who modifies or redistributes the code must keep it open-source under GPL-3.0 and preserve attribution.
