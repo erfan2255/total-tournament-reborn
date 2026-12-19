@@ -612,7 +612,39 @@ export class GpuCanvas2D {
       entry = { ...t, w, h };
     }
 
-    if (this.gradCache.size >= 48) {
+    if (this.gradCache.size >= 64) {
+      const oldestKey = this.gradCache.keys().next().value;
+      if (oldestKey !== undefined) this.gradCache.delete(oldestKey);
+    }
+    this.gradCache.set(key, entry);
+    return entry;
+  }
+
+  /** Soft vertically-feathered horizontal gradient strip for Plasma / Rocket / Tracer line strokes! */
+  private getStrokeGradientTex(grad: GpuGradient): { handle: number; w: number; h: number } {
+    const key = 's|' + grad.stops.map((s) => `${s.offset.toFixed(2)}:${s.color}`).join('|');
+    const hit = this.gradCache.get(key);
+    if (hit) return hit;
+
+    const w = 64;
+    const h = 8;
+    const t = makeCanvasTex(w, h, (g) => {
+      const lg = g.createLinearGradient(0, 0, w, 0);
+      for (const st of grad.stops) lg.addColorStop(st.offset, st.color);
+      g.fillStyle = lg;
+      g.fillRect(0, 0, w, h);
+      // Feather top & bottom edges smoothly so plasma/rocket trails look glowing & organic instead of blocky bars
+      g.globalCompositeOperation = 'destination-in';
+      const vg = g.createLinearGradient(0, 0, 0, h);
+      vg.addColorStop(0, 'rgba(255,255,255,0)');
+      vg.addColorStop(0.28, 'rgba(255,255,255,1)');
+      vg.addColorStop(0.72, 'rgba(255,255,255,1)');
+      vg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = vg;
+      g.fillRect(0, 0, w, h);
+    });
+    const entry = { ...t, w, h };
+    if (this.gradCache.size >= 64) {
       const oldestKey = this.gradCache.keys().next().value;
       if (oldestKey !== undefined) this.gradCache.delete(oldestKey);
     }
@@ -828,16 +860,20 @@ export class GpuCanvas2D {
   stroke(): void {
     const n = this.segCount;
     if (n === 0) return;
-    const col = typeof this.strokeStyle !== 'string'
-      ? parseColor(this.strokeStyle.stops[0]?.color ?? '#ffffff')
-      : parseColor(this.strokeStyle);
-    if (col.alpha <= 0.002) return;
+    const isGrad = typeof this.strokeStyle !== 'string';
+    const col = isGrad
+      ? { tint: 0xffffff, alpha: 1 }
+      : parseColor(this.strokeStyle as string);
+    if (!isGrad && col.alpha <= 0.002) return;
     const lw = this.lineWidth > 1 ? this.lineWidth : 1;
 
     for (let i = 0; i < n; i++) {
       const seg = this.pathPool[i];
       if (seg.kind === 1) {
-        this.drawRotatedTex(this.ringTex.handle, 64, 64, seg.x0, seg.y0, seg.rx * 2, seg.ry * 2, seg.rot, col.tint, col.alpha);
+        const ringCol = isGrad
+          ? parseColor((this.strokeStyle as GpuGradient).stops[0]?.color ?? '#ffffff')
+          : col;
+        this.drawRotatedTex(this.ringTex.handle, 64, 64, seg.x0, seg.y0, seg.rx * 2, seg.ry * 2, seg.rot, ringCol.tint, ringCol.alpha);
       } else if (seg.kind === 2) {
         this.strokeRect(seg.x0, seg.y0, seg.x1, seg.y1);
       } else {
@@ -845,8 +881,18 @@ export class GpuCanvas2D {
         const dy = seg.y1 - seg.y0;
         const len = Math.hypot(dx, dy);
         if (len < 0.01) continue;
-        const ang = Math.atan2(dy, dx);
-        this.drawRotatedTex(this.whiteTex.handle, 2, 2, (seg.x0 + seg.x1) * 0.5, (seg.y0 + seg.y1) * 0.5, len, lw, ang, col.tint, col.alpha);
+        let ang = Math.atan2(dy, dx);
+        if (isGrad) {
+          const grad = this.strokeStyle as GpuGradient;
+          const gt = this.getStrokeGradientTex(grad);
+          // Align gradient offset 0->1 cleanly with the segment direction!
+          const gdx = grad.x1 - grad.x0;
+          const gdy = grad.y1 - grad.y0;
+          if (dx * gdx + dy * gdy < 0) ang += Math.PI;
+          this.drawRotatedTex(gt.handle, gt.w, gt.h, (seg.x0 + seg.x1) * 0.5, (seg.y0 + seg.y1) * 0.5, len, lw * 1.45, ang, 0xffffff, 1);
+        } else {
+          this.drawRotatedTex(this.whiteTex.handle, 2, 2, (seg.x0 + seg.x1) * 0.5, (seg.y0 + seg.y1) * 0.5, len, lw, ang, col.tint, col.alpha);
+        }
       }
     }
   }

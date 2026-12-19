@@ -49,6 +49,10 @@ export class HandheldAudio {
   private currentMusicKey: StudioSfxKey | null = null;
   private currentMusicHandle = 0;
   private currentAnnHandle = 0;
+  private chainsawHandle = 0;
+  private chainsawActive = false;
+  private chainsawStopAtMs = 0;
+  private zombieVoices = new Map<number, { lifeKey: string; idx: number }>();
 
   enabled = true;
   sfxVolume = 0.7;
@@ -78,6 +82,59 @@ export class HandheldAudio {
   private pickVariant(base: string, count: number): string {
     if (count <= 1) return base;
     return `${base}_${1 + Math.floor(Math.random() * count)}`;
+  }
+
+  private getZombieVoiceKey(ownerId: number, lifeKey: string): string {
+    const prev = this.zombieVoices.get(ownerId);
+    let idx: number;
+    if (prev && prev.lifeKey === lifeKey) {
+      idx = prev.idx;
+    } else {
+      idx = Math.floor(Math.random() * 5);
+      if (prev && idx === prev.idx) {
+        idx = (idx + 1 + Math.floor(Math.random() * 4)) % 5;
+      }
+      this.zombieVoices.set(ownerId, { lifeKey, idx });
+    }
+    return `zombie_claw_swing_${idx + 1}`;
+  }
+
+  private pumpChainsaw(volScale: number, pan: number): void {
+    if (!this.enabled || !this.media) return;
+    const finalVol = Math.max(0.05, Math.min(1, this.sfxVolume * volScale));
+    const h = this.getHandle('wpn_chainsaw');
+    if (!h) return;
+    this.chainsawHandle = h;
+    this.chainsawStopAtMs = performance.now() + 260;
+    try {
+      this.media.setAudioParameters(h, finalVol, 1.0, Math.max(-1, Math.min(1, pan)));
+      if (!this.chainsawActive) {
+        this.media.stopAudio(h);
+        this.media.playAudio(h, true, 0); // Continuous seamless loop while Fire is held!
+        this.chainsawActive = true;
+      }
+    } catch {
+      // ignore transient driver errors
+    }
+  }
+
+  stopChainsaw(): void {
+    if (!this.chainsawActive) return;
+    this.chainsawActive = false;
+    this.chainsawStopAtMs = 0;
+    if (this.media && this.chainsawHandle) {
+      try {
+        this.media.stopAudio(this.chainsawHandle);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  tick(now: number): void {
+    if (this.chainsawActive && now >= this.chainsawStopAtMs) {
+      this.stopChainsaw();
+    }
   }
 
   private playKey(
@@ -213,16 +270,10 @@ export class HandheldAudio {
         if (sp.atten <= 0) continue;
         const unit = snap.units[ev.owner];
         if (ev.weapon === 0 && snap.mode === 10 && unit?.infected) {
-          this.playKey(
-            this.pickVariant('zombie_claw_swing', 5),
-            'sfx',
-            0.88 * sp.atten,
-            sp.pan,
-            240,
-            0.92 + Math.random() * 0.16
-          );
+          const zKey = this.getZombieVoiceKey(ev.owner, `${snap.round ?? 1}_${unit?.deaths ?? 0}`);
+          this.playKey(zKey, 'sfx', 0.88 * sp.atten, sp.pan, 280, 0.96 + Math.random() * 0.08);
         } else if (ev.weapon === 0) {
-          this.playKey('wpn_chainsaw', 'sfx', 0.62 * sp.atten, sp.pan, 120);
+          this.pumpChainsaw(0.72 * sp.atten, sp.pan);
         } else if (ev.weapon === 1) {
           this.playKey(this.pickVariant('wpn_mg', 2), 'sfx', 0.62 * sp.atten, sp.pan, 65, 0.96 + Math.random() * 0.08);
         } else if (ev.weapon === 2) {
@@ -299,6 +350,7 @@ export class HandheldAudio {
   }
 
   dispose(): void {
+    this.stopChainsaw();
     this.stopMusic();
     if (!this.media?.releaseAudio) return;
     for (const h of this.handles.values()) {

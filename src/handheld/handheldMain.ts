@@ -123,6 +123,7 @@ interface HandheldProfile {
   totalFrags: number;
   totalWins: number;
   bestStreak: number;
+  spConfig?: Partial<MatchConfig>;
 }
 
 const DATA_NAMES = [
@@ -313,6 +314,7 @@ function readPadState(snap: NativeInputSnap): PadState {
 type HandheldScreen =
   | 'title'
   | 'sp_setup'
+  | 'deploying'
   | 'mp_menu'
   | 'mp_lobby'
   | 'options'
@@ -780,27 +782,44 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
       });
   };
 
-  // Match setup state
+  // Match setup state (restored cleanly from profile.json so ALL settings persist across restarts!)
+  const savedSp = profile.spConfig ?? {};
+  const initMode =
+    typeof savedSp.mode === 'number' && savedSp.mode >= 0 && savedSp.mode < TOTAL_MODES
+      ? (savedSp.mode as GameMode)
+      : 1;
+  const initValidMaps = getValidMapsForMode(initMode);
+  const initMap =
+    typeof savedSp.mapIndex === 'number' && initValidMaps.includes(savedSp.mapIndex)
+      ? savedSp.mapIndex
+      : initValidMaps[0];
+  const initPlayers =
+    typeof savedSp.playerCount === 'number'
+      ? Math.max(2, Math.min(32, Math.round(savedSp.playerCount)))
+      : 10;
   const spConfig: MatchConfig = {
     ...DEFAULT_MATCH_CONFIG,
-    mode: 1,
-    mapIndex: 0,
-    playerCount: 10,
-    soldierCount: 5,
-    mutantCount: 5,
-    fragLimit: 25,
-    deathLimit: 10,
-    flagLimit: 5,
-    roundLimit: 5,
-    timeLimitMin: 5,
+    ...savedSp,
+    mode: initMode,
+    mapIndex: initMap,
+    playerCount: initPlayers,
+    soldierCount: Math.max(1, Math.floor(initPlayers / 2)),
+    mutantCount: Math.max(1, initPlayers - Math.floor(initPlayers / 2)),
     localIsSoldier: profile.faction === 'soldier',
-    mutator: 'classic',
-    botDifficulty: 'normal',
-    enhancedPhysics: true,
-    respawnDelaySec: 8,
-    weaponLoadout: 'all',
-    airdrops: 'normal',
   };
+
+  // Authentic Arena Deployment splash state (matching PC's FIGHT! deploy overlay)
+  let deployStartMs = 0;
+  let deployDurationMs = 1050;
+  let deployTip = '';
+  const DEPLOY_TIPS = [
+    'HOLD A / R2 WITH CHAINSAW FOR CONTINUOUS MOTOR RIP!',
+    'DOUBLE-TAP UP IN MID-AIR FOR A TACTICAL DOUBLE-JUMP!',
+    'PRESS Y / L2 TO COOK & THROW FRAG GRENADES AROUND COVER!',
+    'HOLD SELECT ANYTIME TO INSPECT THE LIVE SCOREBOARD!',
+    'SHOOT AIRDROP CRATES OR CLAIM THEM BEFORE THE ENEMY!',
+    'HOLD DOWN + JUMP TO DROP QUICKLY THROUGH THIN PLATFORMS!',
+  ];
 
   let screen = 'title' as HandheldScreen;
   let optionsReturnScreen = 'title' as HandheldScreen;
@@ -993,16 +1012,19 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
       audio.playMatchEnd(won);
     }
     postIdx = 0;
+    audio.stopChainsaw();
     screen = 'postmatch';
   };
 
-  const startSinglePlayerMatch = (cfg: MatchConfig) => {
+  const launchSinglePlayerWithDeploy = (cfg: MatchConfig) => {
     isMultiplayerMatch = false;
     const validMaps = getValidMapsForMode(cfg.mode);
     if (!validMaps.includes(cfg.mapIndex)) cfg.mapIndex = validMaps[0];
     cfg.soldierCount = Math.max(1, Math.floor(cfg.playerCount / 2));
     cfg.mutantCount = Math.max(1, cfg.playerCount - cfg.soldierCount);
     cfg.localIsSoldier = profile.faction === 'soldier';
+    profile.spConfig = { ...cfg };
+    saveProfile(confDir, profile);
 
     bgTheme = (cfg.mapIndex % 4) as 0 | 1 | 2 | 3;
     tileTheme = (cfg.mapIndex % 4) as 0 | 1 | 2 | 3;
@@ -1019,9 +1041,23 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
     deathTimeMs = 0;
     wasAlivePrev = true;
     renderer.resetCamera();
-    screen = 'playing';
+
+    // Skip deploy splash only during automated smoke tests (maxFrames)
+    if (opts.maxFrames) {
+      screen = 'playing';
+      audio.playArenaMusic(cfg.mapIndex);
+      return;
+    }
+    deployStartMs = performance.now();
+    deployDurationMs = 1050;
+    deployTip = DEPLOY_TIPS[Math.floor(Math.random() * DEPLOY_TIPS.length)];
+    screen = 'deploying';
     audio.playArenaMusic(cfg.mapIndex);
     reportPresence({ matchStarted: true, force: true, stateOverride: 'sp', modeOverride: cfg.mode, mapOverride: cfg.mapIndex });
+  };
+
+  const startSinglePlayerMatch = (cfg: MatchConfig) => {
+    launchSinglePlayerWithDeploy(cfg);
   };
 
   // ==================== SPECTATOR TARGET LOGIC ====================
@@ -1146,6 +1182,8 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
       const cur = Math.max(0, BOT_DIFFS.indexOf(spConfig.botDifficulty ?? 'normal'));
       spConfig.botDifficulty = BOT_DIFFS[(cur + dir + BOT_DIFFS.length) % BOT_DIFFS.length];
     }
+    profile.spConfig = { ...spConfig };
+    saveProfile(confDir, profile);
   };
 
   const stepOptionRow = (row: number, dir: number) => {
@@ -1179,11 +1217,39 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
     return { vw: 368, vh: 276 };
   };
 
-  // ==================== AUTHENTIC V3.1 SCREEN RENDERERS ====================
+  // Aspect-preserving "cover" draw helper so widescreen (16:9) key art NEVER squishes horizontally on 4:3!
+  const drawImageCover = (
+    img: HTMLImageElement,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+    anchorX = 0.5,
+    anchorY = 0.5
+  ) => {
+    const iw = img.naturalWidth || img.width || dw;
+    const ih = img.naturalHeight || img.height || dh;
+    const srcAspect = iw / Math.max(1, ih);
+    const dstAspect = dw / Math.max(1, dh);
+    let sx = 0;
+    let sy = 0;
+    let sw = iw;
+    let sh = ih;
+    if (srcAspect > dstAspect) {
+      sw = Math.round(ih * dstAspect);
+      sx = Math.round((iw - sw) * anchorX);
+    } else if (srcAspect < dstAspect) {
+      sh = Math.round(iw / dstAspect);
+      sy = Math.round((ih - sh) * anchorY);
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+  };
+
+  // ==================== AUTHENTIC V3.2 SCREEN RENDERERS ====================
   const drawTitleScreen = () => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (titleBgImg) {
-      ctx.drawImage(titleBgImg, 0, 0, SCREEN_W, SCREEN_H);
+      drawImageCover(titleBgImg, 0, 0, SCREEN_W, SCREEN_H, 0.5, 0.5);
     } else {
       ctx.fillStyle = '#090e04';
       ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
@@ -1319,6 +1385,100 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('D-PAD: NAVIGATE / CHANGE   •   A / START: FIGHT   •   B: BACK', SCREEN_W / 2, 448);
+  };
+
+  // Authentic PC-style ARENA DEPLOYMENT splash screen!
+  const drawDeploySplash = (now: number) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#050801';
+    ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+
+    const pct = Math.max(0, Math.min(1, (now - deployStartMs) / Math.max(1, deployDurationMs)));
+    const isMut = profile.faction === 'mutant';
+    drawRivetedFrame(34, 42, SCREEN_W - 68, SCREEN_H - 84, 'ARENA DEPLOYMENT');
+
+    // Faction Portrait + Deploying Callout
+    const cardX = 56;
+    const cardY = 98;
+    const cardW = SCREEN_W - 112;
+    ctx.fillStyle = 'rgba(10, 16, 4, 0.92)';
+    ctx.fillRect(cardX, cardY, cardW, 74);
+    ctx.strokeStyle = isMut ? '#dc2626' : '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cardX, cardY, cardW, 74);
+
+    drawHudFaceIcon(isMut ? 20 : 19, cardX + 12, cardY + 11, 52, 52);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '20px Impact, sans-serif';
+    ctx.fillStyle = isMut ? '#ff6b57' : '#60a5fa';
+    ctx.fillText(isMut ? 'DEPLOYING AS MUTANT' : 'DEPLOYING AS SOLDIER', cardX + 78, cardY + 25);
+
+    const modeName = (MODE_NAMES[spConfig.mode]?.en ?? '').toUpperCase();
+    const arenaName = `${spConfig.mapIndex + 1}. ${(ARENA_NAMES[spConfig.mapIndex] ?? '').toUpperCase()}`;
+    ctx.font = 'bold 11px monospace, sans-serif';
+    ctx.fillStyle = '#ffe84d';
+    ctx.fillText(`${modeName}  •  ${arenaName}`, cardX + 78, cardY + 46, cardW - 92);
+    ctx.fillStyle = '#cde29a';
+    ctx.font = 'bold 10px sans-serif';
+    const mutTxt = MUTATOR_NAMES[spConfig.mutator ?? 'classic'].toUpperCase();
+    const diffTxt = BOT_DIFF_NAMES[spConfig.botDifficulty ?? 'normal'].toUpperCase();
+    ctx.fillText(
+      `${spConfig.playerCount} FIGHTERS  •  ${diffTxt} AI  •  ${mutTxt}  •  ${spConfig.timeLimitMin} MIN`,
+      cardX + 78,
+      cardY + 62,
+      cardW - 92
+    );
+
+    // Live HD Arena Panorama Preview
+    const prevCanvas = getArenaPreview(spConfig.mapIndex);
+    const pvY = 186;
+    const pvH = 82;
+    if (prevCanvas) {
+      ctx.drawImage(prevCanvas, cardX, pvY, cardW, pvH);
+    } else {
+      ctx.fillStyle = '#111a06';
+      ctx.fillRect(cardX, pvY, cardW, pvH);
+    }
+    ctx.strokeStyle = '#d4c918';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cardX, pvY, cardW, pvH);
+
+    // Tactical Tip Plaque
+    ctx.fillStyle = 'rgba(18, 28, 6, 0.90)';
+    ctx.fillRect(cardX, 282, cardW, 38);
+    ctx.strokeStyle = '#4e5f14';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cardX, 282, cardW, 38);
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e8f5b0';
+    ctx.fillText(`TIP: ${deployTip}`, SCREEN_W / 2, 301, cardW - 20);
+
+    // Authentic Green/Gold Progress Bar
+    const barY = 336;
+    const barH = 26;
+    ctx.fillStyle = '#070b02';
+    ctx.fillRect(cardX, barY, cardW, barH);
+    const fillW = Math.max(4, Math.round((cardW - 4) * pct));
+    const barGrad = ctx.createLinearGradient(cardX, barY, cardX, barY + barH);
+    barGrad.addColorStop(0, '#9bd61e');
+    barGrad.addColorStop(1, '#4b7307');
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(cardX + 2, barY + 2, fillW, barH - 4);
+    ctx.strokeStyle = '#d4c918';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cardX, barY, cardW, barH);
+
+    ctx.font = 'bold 12px monospace, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    const stageLbl = pct < 0.4 ? 'ARMING ARENA...' : pct < 0.85 ? 'LOCKING TELEPORTERS...' : 'DEPLOYING FIGHTERS!';
+    ctx.fillText(`${stageLbl} ${Math.round(pct * 100)}%`, SCREEN_W / 2, barY + barH * 0.5 + 1);
+
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillStyle = '#a7c474';
+    ctx.fillText('PRESS A / START TO DEPLOY IMMEDIATELY', SCREEN_W / 2, 384);
   };
 
   const drawMpMenu = (now: number) => {
@@ -1979,6 +2139,9 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
       reportPresence();
     }
 
+    // Pump continuous SFX watchdog (auto-stops looping Chainsaw cleanly when Fire is released!)
+    audio.tick(now);
+
     // Universal handheld exit chord: SELECT + START together
     if (pad.select && pad.start) {
       running = false;
@@ -2050,6 +2213,18 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
       drawSpSetup();
       endFrame();
       renderedThisIter = true;
+    } else if (screen === 'deploying') {
+      const elapsed = now - deployStartMs;
+      if (elapsed >= deployDurationMs || (elapsed > 240 && (pressed(pad, 'btnA') || pressed(pad, 'start')))) {
+        lastTickMs = performance.now();
+        lastSnapMs = lastTickMs;
+        screen = 'playing';
+      } else {
+        beginFrame();
+        drawDeploySplash(now);
+        endFrame();
+        renderedThisIter = true;
+      }
     } else if (screen === 'mp_menu') {
       if (pressed(pad, 'l1')) {
         mpTab = ((mpTab + 2) % 3) as 0 | 1 | 2;
@@ -2194,6 +2369,7 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
       renderedThisIter = true;
     } else if (screen === 'playing') {
       if (pressed(pad, 'start')) {
+        audio.stopChainsaw();
         audio.playUiClick();
         pauseIdx = 0;
         screen = 'paused';
@@ -2432,6 +2608,7 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
     }
   }
 
+  saveProfile(confDir, profile);
   net.disconnect();
   audio.dispose();
   native.runtime.quit();
