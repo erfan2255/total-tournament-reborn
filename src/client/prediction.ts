@@ -1,6 +1,15 @@
 import { GameDataAssets, LevelData } from '../shared/assets';
 import { GameSnapshot, PlayerInput, UnitSnapshot } from '../shared/types';
 
+export interface PredictedLocalState {
+  x: number;
+  y: number;
+  dir: number;
+  vx: number;
+  vy: number;
+  inAir: number;
+}
+
 interface PendingInput {
   seq: number;
   input: PlayerInput;
@@ -285,7 +294,7 @@ export class LocalPredictor {
     if (this.pending.length > 32) this.pending.shift();
 
     const u = snap?.units[mySlot];
-    if (u && u.alive === 1 && this.state) {
+    if (u && u.alive === 1 && this.state && (snap?.preMatchCountdown ?? 0) <= 0) {
       this.prevPos = { x: this.state.x, y: this.state.y };
       this.stepPhysics(
         this.state,
@@ -295,6 +304,9 @@ export class LocalPredictor {
         snap.enhancedPhysics
       );
       this.lastTickTime = performance.now();
+    } else if (!u || u.alive === 0 || (snap?.preMatchCountdown ?? 0) > 0) {
+      // Do not accumulate stale pending inputs while dead or during pre-match countdown
+      this.pending = [];
     }
     return seq;
   }
@@ -389,27 +401,47 @@ export class LocalPredictor {
     }
   }
 
-  getRenderPos(tickMs: number, smoothInterp: boolean): { x: number; y: number } | null {
+  getRenderPos(
+    tickMs: number,
+    smoothInterp: boolean,
+    liveDirHint?: { left?: boolean; right?: boolean }
+  ): PredictedLocalState | null {
     if (!this.state) return null;
     this.lastTickMs = tickMs;
     const now = performance.now();
     const dtSec = Math.min(0.05, Math.max(0.001, (now - this.lastRenderTime) / 1000));
     this.lastRenderTime = now;
 
-    // Frame-rate independent smooth exponential error absorption (~110ms half-life -> buttery on 60Hz & 120Hz!)
-    const decay = Math.pow(0.82, dtSec * 60);
+    // Instant 0ms local facing response when player presses Left/Right (prevents backwards moonwalking!)
+    let dir = this.state.dir;
+    if (liveDirHint?.left && !liveDirHint?.right) dir = 0;
+    else if (liveDirHint?.right && !liveDirHint?.left) dir = 1;
+
+    // Frame-rate independent smooth exponential error absorption (~95ms half-life -> snappy & buttery on 60Hz/120Hz!)
+    const decay = Math.pow(0.78, dtSec * 60);
     this.errX *= decay;
     this.errY *= decay;
     if (Math.abs(this.errX) < 0.2) this.errX = 0;
     if (Math.abs(this.errY) < 0.2) this.errY = 0;
 
     if (!smoothInterp || !this.prevPos) {
-      return { x: this.state.x + this.errX, y: this.state.y + this.errY };
+      return {
+        x: this.state.x + this.errX,
+        y: this.state.y + this.errY,
+        dir,
+        vx: this.state.vx,
+        vy: this.state.vy,
+        inAir: this.state.inAir,
+      };
     }
     const alpha = Math.max(0, Math.min(1, (now - this.lastTickTime) / tickMs));
     return {
       x: this.prevPos.x + (this.state.x - this.prevPos.x) * alpha + this.errX,
       y: this.prevPos.y + (this.state.y - this.prevPos.y) * alpha + this.errY,
+      dir,
+      vx: this.state.vx,
+      vy: this.state.vy,
+      inAir: this.state.inAir,
     };
   }
 }

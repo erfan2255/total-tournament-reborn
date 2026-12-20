@@ -4137,9 +4137,10 @@ function gameLoop(now: number): void {
     let renderPrev = prevSnap;
     let alpha = freezeWorld ? 1 : Math.max(0, Math.min(1, (now - lastSnapTime) / GAME_TICK_MS));
 
-    // Teeworlds-grade Adaptive Interpolation Buffer in Multiplayer (smooths remote fighters & bots across Wi-Fi/internet jitter!)
+    // Teeworlds-grade Adaptive Interpolation Buffer in Multiplayer (tight on LAN, smooth on Wi-Fi/internet!)
     if (appView === 'playing_mp' && !freezeWorld && profile.smoothInterp && mpSnapBuffer.length >= 2) {
-      const interpDelay = Math.max(GAME_TICK_MS * 1.05, Math.min(145, GAME_TICK_MS + mpJitterMs * 1.6));
+      const baseDelay = net.pingMs > 0 && net.pingMs <= 25 ? GAME_TICK_MS * 0.95 : GAME_TICK_MS * 1.05;
+      const interpDelay = Math.max(baseDelay, Math.min(125, baseDelay + mpJitterMs * 1.1));
       const targetTime = now - interpDelay;
       let pairIdx = -1;
       for (let i = 0; i < mpSnapBuffer.length - 1; i++) {
@@ -4174,10 +4175,17 @@ function gameLoop(now: number): void {
       !chatOpen &&
       !postMatchShown &&
       (keysDown.has('ArrowDown') || keysDown.has('KeyS') || touchDown.has('down') || lastGpState.down);
+    const liveLeft =
+      !paused && !chatOpen && !postMatchShown &&
+      (keysDown.has('ArrowLeft') || keysDown.has('KeyA') || touchDown.has('left') || lastGpState.left);
+    const liveRight =
+      !paused && !chatOpen && !postMatchShown &&
+      (keysDown.has('ArrowRight') || keysDown.has('KeyD') || touchDown.has('right') || lastGpState.right);
     const predictedLocalPos =
       appView === 'playing_mp' && !paused && !postMatchShown && (currSnap.preMatchCountdown ?? 0) <= 0
-        ? predictor.getRenderPos(GAME_TICK_MS, profile.smoothInterp)
+        ? predictor.getRenderPos(GAME_TICK_MS, profile.smoothInterp, { left: liveLeft, right: liveRight })
         : null;
+    const latestLocalUnit = appView === 'playing_mp' ? (currSnap.units[mySlot] ?? null) : null;
     const packScale = profile.hdMode ? 4 : 1;
     const scaleRatio = renderScale / packScale;
     ctx.setTransform(scaleRatio, 0, 0, scaleRatio, 0, 0);
@@ -4206,6 +4214,7 @@ function gameLoop(now: number): void {
       cameraMode: profile.cameraMode,
       touchPadVisible: document.body.classList.contains('touch-pad-visible'),
       predictedLocalPos,
+      latestLocalUnit,
       spectateSlot,
       spectateBottomFrac,
       frozen: paused && appView === 'playing_sp',

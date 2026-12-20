@@ -43,7 +43,8 @@ export interface RenderOptions {
   cameraMode?: 'centered' | 'classic';
   touchPadVisible?: boolean;
   chatMessages?: ChatMessage[];
-  predictedLocalPos?: { x: number; y: number } | null;
+  predictedLocalPos?: { x: number; y: number; dir?: number; vx?: number; vy?: number; inAir?: number } | null;
+  latestLocalUnit?: UnitSnapshot | null;
   spectateSlot?: number;
   spectateBottomFrac?: number;
   frozen?: boolean;
@@ -5929,14 +5930,17 @@ export class GameRenderer {
     for (let pass = 0; pass < 2; pass++) {
       const wantAlive = pass === 1 ? 1 : 0;
       for (let i = 0; i < snap.units.length; i++) {
-        const u = snap.units[i];
+        // For our own local player in MP, read non-delayed latestLocalUnit so weapon, fire, HP & facing have ZERO interp-buffer lag!
+        const rawU = snap.units[i];
+        const u =
+          i === mySlot && opts.latestLocalUnit && opts.latestLocalUnit.id === rawU.id
+            ? opts.latestLocalUnit
+            : rawU;
         if (u.alive !== wantAlive) continue;
 
+        const isLocalPred = i === mySlot && !!opts.predictedLocalPos && u.alive === 1;
         const prevU = opts.smoothInterp ? prevSnap?.units[i] : undefined;
-        const pos =
-          i === mySlot && opts.predictedLocalPos && u.alive === 1
-            ? opts.predictedLocalPos
-            : this.lerpUnit(prevU, u, t);
+        const pos = isLocalPred ? opts.predictedLocalPos! : this.lerpUnit(prevU, u, t);
 
         if (
           pos.x + u.width <= cf ||
@@ -6231,7 +6235,7 @@ export class GameRenderer {
           // Chargeable Frag Grenade Throw Power Gauge + Tactile Parabolic Preview Dots!
           if (u.grenadeCharge !== undefined && u.grenadeCharge >= 0) {
             const pwr = Math.max(0, Math.min(1, u.grenadeCharge));
-            const dirSign = u.dir === 1 ? 1 : -1;
+            const dirSign = (isLocalPred && opts.predictedLocalPos?.dir !== undefined ? opts.predictedLocalPos.dir : u.dir) === 1 ? 1 : -1;
             const barW = 28 * S;
             const barH = 4.2 * S;
             const bx = (sx - 14) * S;
@@ -6367,12 +6371,22 @@ export class GameRenderer {
           Math.abs(pos.x - snap.hill.x) <= snap.hill.radius &&
           Math.abs(pos.y - snap.hill.y) <= 44;
 
-        // Composite character sprite parts
+        // Composite character sprite parts (local MP player uses instant 0ms predicted facing & walk legs!)
+        const effDir = isLocalPred && opts.predictedLocalPos?.dir !== undefined ? opts.predictedLocalPos.dir : u.dir;
+        const effVx = isLocalPred && opts.predictedLocalPos?.vx !== undefined ? opts.predictedLocalPos.vx : u.vx;
+        const effInAir = isLocalPred && opts.predictedLocalPos?.inAir !== undefined ? opts.predictedLocalPos.inAir : u.inAir;
         const wRow = this.assets.data.weaponTables[u.weapon];
+        let useAnimState = u.animState;
+        let useAnimFrame = u.animFrame;
+        if (isLocalPred && u.alive === 1 && u.animState === 0 && effInAir === 0 && Math.abs(effVx) > 0.5) {
+          const walkCount = Math.max(1, wRow[8]);
+          useAnimState = 0;
+          useAnimFrame = Math.abs(Math.floor(pos.x / 6)) % walkCount;
+        }
         const frameIdx =
-          wRow[0] + wRow[7 + (u.animState << 1)] + u.animFrame + u.skinOffset;
+          wRow[0] + wRow[7 + (useAnimState << 1)] + useAnimFrame + u.skinOffset;
         const frame = this.assets.data.animFrames[frameIdx];
-        const dirSign = u.dir === 0 ? -1 : 1;
+        const dirSign = effDir === 0 ? -1 : 1;
 
         // Metal Slug 2-Frame X-Ray Electrocution Death (370ms high-voltage strobe on Plasma & Railgun kills!)
         const electro = u.alive === 0 && opts.enhancedFx ? this.electroDeaths.get(u.id) : undefined;

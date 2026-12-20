@@ -521,7 +521,23 @@ export class P2PHostSession {
           const seq = typeof msg.seq === 'number' ? msg.seq : peer.lastInputSeq + 1;
           if (seq <= peer.lastInputSeq && msg.seq !== undefined) break;
           peer.lastInputSeq = seq;
-          if (peer.inputQueue.length >= 4) peer.inputQueue.shift();
+          if (peer.inputQueue.length >= 2) {
+            const dropped = peer.inputQueue.shift()!;
+            const head = peer.inputQueue[0];
+            if (head) {
+              if (dropped.input.jump) head.input.jump = true;
+              if (dropped.input.fire) head.input.fire = true;
+              if (dropped.input.down) head.input.down = true;
+              if (dropped.input.grenade) head.input.grenade = true;
+              if (dropped.input.switchWeapon) {
+                head.input.switchWeapon = true;
+                head.input.switchWeaponDir = dropped.input.switchWeaponDir;
+              }
+              if (dropped.input.selectWeapon !== undefined && head.input.selectWeapon === undefined) {
+                head.input.selectWeapon = dropped.input.selectWeapon;
+              }
+            }
+          }
           peer.inputQueue.push({ seq, input: inp });
         } else {
           this.engine.setInput(p.slotIndex, inp);
@@ -609,7 +625,22 @@ export class P2PHostSession {
         if (p.slotIndex < 0 || p.clientId === this.hostClientId) continue;
         const peer = this.peers.get(p.clientId);
         if (peer && peer.inputQueue.length > 0) {
-          const next = peer.inputQueue.shift()!;
+          let next = peer.inputQueue.shift()!;
+          while (peer.inputQueue.length > 0) {
+            const newer = peer.inputQueue.shift()!;
+            if (next.input.jump) newer.input.jump = true;
+            if (next.input.fire) newer.input.fire = true;
+            if (next.input.down) newer.input.down = true;
+            if (next.input.grenade) newer.input.grenade = true;
+            if (next.input.switchWeapon) {
+              newer.input.switchWeapon = true;
+              newer.input.switchWeaponDir = next.input.switchWeaponDir;
+            }
+            if (next.input.selectWeapon !== undefined && newer.input.selectWeapon === undefined) {
+              newer.input.selectWeapon = next.input.selectWeapon;
+            }
+            next = newer;
+          }
           this.engine.setInput(p.slotIndex, next.input);
           peer.processedSeq = next.seq;
         }
