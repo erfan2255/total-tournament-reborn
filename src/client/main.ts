@@ -50,6 +50,7 @@ interface SavedProfile {
   hdMode: boolean;
   viewportMode: 'auto' | '16:9' | 'classic';
   cameraMode: 'centered' | 'classic';
+  cameraZoom: 'close' | 'balanced' | 'wide';
   fpsCap: 60 | 30 | 13;
   smoothInterp: boolean;
   enhancedFx: boolean;
@@ -92,6 +93,7 @@ function loadProfile(): SavedProfile {
     hdMode: true,
     viewportMode: 'auto',
     cameraMode: 'centered',
+    cameraZoom: 'wide',
     fpsCap: 60,
     smoothInterp: true,
     enhancedFx: true,
@@ -118,6 +120,9 @@ function loadProfile(): SavedProfile {
       } catch {
         // ignore storage quota errors
       }
+    }
+    if (parsed.cameraZoom !== 'close' && parsed.cameraZoom !== 'balanced' && parsed.cameraZoom !== 'wide') {
+      merged.cameraZoom = 'wide';
     }
     if (parsed.fpsCap !== 60 && parsed.fpsCap !== 30 && parsed.fpsCap !== 13) {
       merged.fpsCap = merged.smoothInterp ? 60 : 13;
@@ -474,6 +479,7 @@ const pmBtnNext = document.getElementById('pm-btn-next')!;
 const optValHd = document.getElementById('opt-val-hd')!;
 const optValWide = document.getElementById('opt-val-wide')!;
 const optValCam = document.getElementById('opt-val-cam')!;
+const optValZoom = document.getElementById('opt-val-zoom')!;
 const optValFps = document.getElementById('opt-val-fps')!;
 const optValFx = document.getElementById('opt-val-fx')!;
 const optValBlood = document.getElementById('opt-val-blood')!;
@@ -729,20 +735,40 @@ function syncCareerUi(): void {
   statStreak.textContent = String(profile.bestStreak);
 }
 
-const DESKTOP_VIEW_H = 420; // Wide tactical 16:9 arena view for PC / Laptop / Tablet (746x420 @ 16:9)
-const MOBILE_VIEW_H = 336;  // +25% larger readable framing on phones (Poco F3 20:9 -> 746x336 edge-to-edge!) & 3.5" 640x480 handhelds
+const DESKTOP_ZOOM_H: Record<'close' | 'balanced' | 'wide', number> = {
+  close: 296,
+  balanced: 356,
+  wide: 420,
+};
+const MOBILE_ZOOM_H: Record<'close' | 'balanced' | 'wide', number> = {
+  close: 244,
+  balanced: 288,
+  wide: 336,
+};
+
+function isPortraitTouchDock(): boolean {
+  return (
+    document.body.classList.contains('portrait-touch-dock') &&
+    window.innerHeight > window.innerWidth &&
+    window.innerWidth <= 720
+  );
+}
 
 function getAdaptiveViewH(): number {
   const shortSide = Math.min(window.innerWidth, window.innerHeight);
-  return shortSide <= 500 ? MOBILE_VIEW_H : DESKTOP_VIEW_H;
+  const z = profile.cameraZoom === 'close' || profile.cameraZoom === 'balanced' ? profile.cameraZoom : 'wide';
+  return shortSide <= 500 ? MOBILE_ZOOM_H[z] : DESKTOP_ZOOM_H[z];
 }
 
 function getLogicalSize(): { w: number; h: number } {
   const viewH = getAdaptiveViewH();
-  const minW = viewH === MOBILE_VIEW_H ? 264 : 316;
-  // Multiplayer FAIR-PLAY ZOOM LOCK: every client (PC 16:9 or Phone 20:9) caps at the exact same 746px horizontal sightline!
+  const shortSide = Math.min(window.innerWidth, window.innerHeight);
+  const minW = shortSide <= 500 ? 240 : 316;
+  const effH = isPortraitTouchDock() ? Math.max(240, window.innerHeight - 246) : Math.max(1, window.innerHeight);
+  const aspect = window.innerWidth / effH;
+
+  // Multiplayer FAIR-PLAY ZOOM LOCK: WIDE (default) caps at exact 746px horizontal sightline; players can also zoom in (BALANCED / CLOSE)!
   if (appView === 'playing_mp') {
-    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const rawW = Math.round((viewH * aspect) / 2) * 2;
     const lockedW = Math.max(minW, Math.min(746, rawW));
     return { w: lockedW, h: viewH };
@@ -754,10 +780,9 @@ function getLogicalSize(): { w: number; h: number } {
     const w169 = Math.round((viewH * (16 / 9)) / 2) * 2;
     return { w: w169, h: viewH };
   }
-  // 'auto' = FULLSCREEN FIT: fills PC 16:9, 1280x710, 800x600, 640x480 & 20:9 Poco F3 edge-to-edge with zero black bars!
-  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  // 'auto' = FULLSCREEN FIT: fills PC 16:9, Tablet, Portrait Dock & 20:9 Phone edge-to-edge with zero black bars!
   const rawW = Math.round((viewH * aspect) / 2) * 2;
-  const maxW = viewH === MOBILE_VIEW_H ? 768 : 780;
+  const maxW = shortSide <= 500 ? 768 : 780;
   const clampedW = Math.max(minW, Math.min(maxW, rawW));
   return { w: clampedW, h: viewH };
 }
@@ -870,6 +895,12 @@ function syncOptionsUi(): void {
         ? '16:9 FULL HD'
         : 'CLASSIC 3:4';
   optValCam.textContent = profile.cameraMode === 'classic' ? 'CLASSIC (2008)' : 'CENTERED (PRO)';
+  optValZoom.textContent =
+    profile.cameraZoom === 'close'
+      ? 'CLOSE (ACTION)'
+      : profile.cameraZoom === 'balanced'
+        ? 'BALANCED'
+        : 'WIDE (DEFAULT)';
   optValFps.textContent =
     profile.fpsCap === 60
       ? 'SMOOTH 60 FPS'
@@ -1101,6 +1132,7 @@ function setPaused(val: boolean): void {
     scoreboardFromPause = false;
     showScoreboard = false;
     screenScoreboard.classList.add('hidden');
+    tBtnScores.classList.remove('pressed');
   }
   screenPause.classList.toggle('hidden', !paused || optionsOpen || scoreboardFromPause);
   const isHostOrSp =
@@ -1128,6 +1160,8 @@ function setScoreboardVisible(visible: boolean, fromPause = false): void {
   scoreboardFromPause = visible && fromPause;
   screenScoreboard.classList.toggle('hidden', !visible);
   sbFooter.classList.toggle('hidden', !scoreboardFromPause);
+  tBtnScores.classList.toggle('pressed', showScoreboard);
+  if (!showScoreboard) tBtnScores.blur();
   if (visible && currSnap) {
     renderScoreboardDom(currSnap, true);
   }
@@ -1270,6 +1304,12 @@ function syncTouchUi(): void {
   touchControls.classList.toggle('show-pad', showPad);
   touchControls.style.setProperty('--touch-scale', String((profile.touchScale || 100) / 100));
   document.body.classList.toggle('touch-pad-visible', isPlaying && showPad);
+  const portraitDock =
+    isPlaying &&
+    showPad &&
+    window.innerHeight > window.innerWidth &&
+    window.innerWidth <= 720;
+  document.body.classList.toggle('portrait-touch-dock', portraitDock);
   tBtnChat.classList.toggle('hidden', appView !== 'playing_mp');
   tBtnScores.classList.toggle('pressed', showScoreboard);
 
@@ -3081,6 +3121,13 @@ function handleStepper(step: string, dir: number): void {
       renderer.resetCamera();
       syncOptionsUi();
       break;
+    case 'opt-zoom':
+      profile.cameraZoom = cycleArray(['wide', 'balanced', 'close'] as const, profile.cameraZoom ?? 'wide', dir);
+      saveProfile();
+      updateCanvasSize();
+      renderer.resetCamera();
+      syncOptionsUi();
+      break;
     case 'opt-fps':
       profile.fpsCap = cycleArray(FPS_CAPS, profile.fpsCap, dir);
       profile.smoothInterp = profile.fpsCap > 13;
@@ -3107,6 +3154,7 @@ function handleStepper(step: string, dir: number): void {
       saveProfile();
       syncOptionsUi();
       syncTouchUi();
+      updateCanvasSize();
       break;
   }
 }
