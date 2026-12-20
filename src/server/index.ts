@@ -481,7 +481,7 @@ function finishPostMatchVote(room: Room): void {
 function stopRoomEngine(room: Room): void {
   clearRoomVote(room);
   if (room.interval) {
-    clearInterval(room.interval);
+    clearTimeout(room.interval);
     room.interval = null;
   }
   room.engine = null;
@@ -582,29 +582,54 @@ function startRoomMatch(room: Room): void {
     }
   }
 
-  room.interval = setInterval(() => {
+  // Drift-free high-precision 75.000ms tick loop (avoids Windows 78ms setInterval drift that builds permanent LAN input lag!)
+  let nextTickAt = performance.now() + GAME_TICK_MS;
+  const runServerTick = () => {
     if (!room.engine) return;
-    // Consume strictly 1 queued input per client per simulation tick so ackSeq matches executed ticks 1:1!
+    // Drain any Wi-Fi burst backlog down to the freshest input while preserving momentary edge actions!
     for (const p of room.players.values()) {
       if (p.slotIndex < 0) continue;
       const c = clients.get(p.clientId);
       if (c && c.inputQueue.length > 0) {
-        const next = c.inputQueue.shift()!;
+        let next = c.inputQueue.shift()!;
+        while (c.inputQueue.length > 0) {
+          const newer = c.inputQueue.shift()!;
+          if (next.input.jump) newer.input.jump = true;
+          if (next.input.fire) newer.input.fire = true;
+          if (next.input.down) newer.input.down = true;
+          if (next.input.grenade) newer.input.grenade = true;
+          if (next.input.switchWeapon) {
+            newer.input.switchWeapon = true;
+            newer.input.switchWeaponDir = next.input.switchWeaponDir;
+          }
+          if (next.input.selectWeapon !== undefined && newer.input.selectWeapon === undefined) {
+            newer.input.selectWeapon = next.input.selectWeapon;
+          }
+          next = newer;
+        }
         room.engine.setInput(p.slotIndex, next.input);
         c.processedSeq = next.seq;
       }
     }
     const snap = attachMeta(room.engine.step(GAME_TICK_MS));
+    // Serialize the snapshot payload ONCE per tick instead of N times for N players!
+    const snapJson = JSON.stringify(snap);
     for (const p of room.players.values()) {
       const c = clients.get(p.clientId);
-      if (c) {
-        send(c.ws, { type: 'snapshot', snapshot: snap, mySlot: p.slotIndex, ackSeq: c.processedSeq });
+      if (c && c.ws.readyState === WebSocket.OPEN) {
+        c.ws.send(`{"type":"snapshot","snapshot":${snapJson},"mySlot":${p.slotIndex},"ackSeq":${c.processedSeq}}`);
       }
     }
     if (snap.matchOver && !room.vote.active) {
       startPostMatchVote(room);
     }
-  }, GAME_TICK_MS);
+    if (!room.engine) return;
+    const now = performance.now();
+    nextTickAt += GAME_TICK_MS;
+    if (nextTickAt < now - GAME_TICK_MS) nextTickAt = now + GAME_TICK_MS;
+    room.interval = setTimeout(runServerTick, Math.max(1, Math.round(nextTickAt - now)));
+  };
+  room.interval = setTimeout(runServerTick, GAME_TICK_MS);
 }
 
 function leaveRoom(client: ConnectedClient): void {
@@ -1092,8 +1117,8 @@ function handleMessage(client: ConnectedClient, msg: ClientMessage): void {
         switchWeaponDir: msg.input?.switchWeaponDir === -1 ? -1 : 1,
         selectWeapon,
       };
-      // Tiny FIFO input buffer (max 4 ticks) absorbs Wi-Fi jitter cleanly while keeping 1:1 ackSeq parity!
-      if (client.inputQueue.length >= 4) {
+      // Ultra-lean input buffer (max 2) — prevents Wi-Fi burst/clock-drift from building permanent input lag!
+      if (client.inputQueue.length >= 2) {
         const dropped = client.inputQueue.shift()!;
         const head = client.inputQueue[0];
         if (head) {
@@ -1365,7 +1390,7 @@ const server = http.createServer(async (req, res) => {
   res.end('Not found. Run "npm run build" or use Vite dev server.');
 });
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8192 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8192, perMessageDeflate: false });
 
 wss.on('connection', (ws, req) => {
   // Disable TCP Nagle buffering so game inputs & snapshots transmit with <1ms wire delay!
