@@ -320,6 +320,9 @@ export class GameRenderer {
   private grenadeThrowTimers = new Map<number, number>();
   private zombieSlashTimers = new Map<number, number>();
   private tauntSeenMs = new Map<string, number>();
+  private tauntArmCancelled = new Set<string>();
+  private armBusyUntilMs = new Map<number, number>();
+  private lastRenderedWeapon = new Map<number, number>();
   private youTagLife = 0;
   private youTagMax = 4.2;
   private youTagPending = true;
@@ -377,6 +380,9 @@ export class GameRenderer {
     this.grenadeThrowTimers.clear();
     this.zombieSlashTimers.clear();
     this.tauntSeenMs.clear();
+    this.tauntArmCancelled.clear();
+    this.armBusyUntilMs.clear();
+    this.lastRenderedWeapon.clear();
     this.youTagLife = 0;
     this.youTagMax = 4.2;
     this.youTagPending = true;
@@ -558,6 +564,13 @@ export class GameRenderer {
     if (!enabled) {
       // Even with Enhanced FX off, still drive crisp Zombie Claw Slash visuals in Infection Mode!
       for (const ev of events) {
+        if (ev.kind === 'fire') {
+          this.armBusyUntilMs.set(ev.owner, this.simNowMs + 420);
+        } else if (ev.kind === 'grenade_throw') {
+          this.armBusyUntilMs.set(ev.owner, this.simNowMs + 450);
+        } else if (ev.kind === 'pickup' && ((ev.itemType >= 3 && ev.itemType <= 6) || ev.itemType === 10)) {
+          this.armBusyUntilMs.set(ev.unitId, this.simNowMs + 320);
+        }
         if (ev.kind === 'fire' && ev.weapon === 0 && snap?.mode === 10 && snap.units[ev.owner]?.infected) {
           const dirSign = ev.dir === 1 ? 1 : -1;
           this.zombieSlashTimers.set(ev.owner, 0.36);
@@ -576,6 +589,14 @@ export class GameRenderer {
       return;
     }
     for (const ev of events) {
+      // Track upper-body combat busy state BEFORE off-screen culling so taunt arm waves always cancel cleanly!
+      if (ev.kind === 'fire') {
+        this.armBusyUntilMs.set(ev.owner, this.simNowMs + 420);
+      } else if (ev.kind === 'grenade_throw') {
+        this.armBusyUntilMs.set(ev.owner, this.simNowMs + 450);
+      } else if (ev.kind === 'pickup' && ((ev.itemType >= 3 && ev.itemType <= 6) || ev.itemType === 10)) {
+        this.armBusyUntilMs.set(ev.unitId, this.simNowMs + 320);
+      }
       // Off-screen FX culling: skip spawning invisible transient particles far outside the camera in 24-32P chaos!
       if (
         (ev.kind === 'fire' && ev.owner !== mySlot && !this.isNearCamera(ev.x, ev.y, 130)) ||
@@ -6451,9 +6472,42 @@ export class GameRenderer {
               bodyOffsetY = -7;
             }
           }
+          const isChargingGrenade = u.alive === 1 && (u.grenadeCharge ?? 0) > 0;
+          const throwAnimRem = u.alive === 1 ? (this.grenadeThrowTimers.get(u.id) ?? 0) : 0;
+          const zombieSlashRem = u.alive === 1 ? (this.zombieSlashTimers.get(u.id) ?? 0) : 0;
+          const prevWpn = this.lastRenderedWeapon.get(u.id);
+          const weaponChanged = u.alive === 1 && prevWpn !== undefined && prevWpn !== u.weapon;
+          if (u.alive === 1) {
+            this.lastRenderedWeapon.set(u.id, u.weapon);
+          } else {
+            this.lastRenderedWeapon.delete(u.id);
+          }
+          const armActionNow =
+            u.animState === 2 ||
+            isChargingGrenade ||
+            throwAnimRem > 0 ||
+            zombieSlashRem > 0 ||
+            weaponChanged;
+          if (armActionNow) {
+            this.armBusyUntilMs.set(u.id, Math.max(this.armBusyUntilMs.get(u.id) ?? 0, nowMs + 380));
+          }
+          const armBusyNow = armActionNow || (this.armBusyUntilMs.get(u.id) ?? 0) > nowMs;
+
           const taunt = u.alive === 1 ? snap.taunts?.find((tb) => tb.unitId === u.id) : undefined;
-          const isTauntFistPump =
-            !!taunt && u.animState !== 2 && taunt.expiresTick - snap.tick > 8;
+          let isTauntFistPump = false;
+          if (taunt) {
+            const tKey = `${taunt.unitId}:${taunt.expiresTick}`;
+            if (armBusyNow) {
+              // Firing, throwing/charging grenade, or switching/picking up a weapon immediately cancels (or skips) the wave arm — speech bubble stays!
+              this.tauntArmCancelled.add(tKey);
+              if (this.tauntArmCancelled.size > 64) {
+                const oldest = this.tauntArmCancelled.values().next().value;
+                if (oldest) this.tauntArmCancelled.delete(oldest);
+              }
+            } else if (!this.tauntArmCancelled.has(tKey) && taunt.expiresTick - snap.tick > 8) {
+              isTauntFistPump = true;
+            }
+          }
           let isVictoryWinner = false;
           if (u.alive === 1 && snap.matchOver) {
             if (snap.mode === 1 || snap.mode === 8) {
@@ -6476,9 +6530,6 @@ export class GameRenderer {
               isVictoryWinner = snap.sortedOrder[0] === u.id;
             }
           }
-          const isChargingGrenade = u.alive === 1 && (u.grenadeCharge ?? 0) > 0;
-          const throwAnimRem = u.alive === 1 ? (this.grenadeThrowTimers.get(u.id) ?? 0) : 0;
-          const zombieSlashRem = u.alive === 1 ? (this.zombieSlashTimers.get(u.id) ?? 0) : 0;
           const isInfectedMutant = u.alive === 1 && snap.mode === 10 && !!u.infected;
           const isGoldSawLeader = u.alive === 1 && snap.mode === 6 && !!u.isGunLeader && u.weapon === 0;
           const customArmMode:
