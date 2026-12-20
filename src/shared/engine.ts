@@ -815,7 +815,7 @@ export class GameEngine {
       if (from !== to) revEdges[to].push({ from, action, dir, cost });
     };
 
-    const maxGap = this.enhancedPhysics || this.mutator === 'low_grav' ? 7 : 5;
+    const maxGap = this.enhancedPhysics || this.mutator === 'low_grav' ? 6 : 4;
     const maxClimb = this.enhancedPhysics ? 5 : 3;
     const minGapDy = this.enhancedPhysics ? -3 : -2;
 
@@ -848,14 +848,17 @@ export class GameEngine {
                 break;
               }
             }
-            // Jump across gap to another platform (only from an actual ledge edge!)
+            // Jump across gap to another platform (only from an actual ledge edge with clear headroom!)
             for (let d = 2; d <= maxGap; d++) {
               const gx = x + dir * d;
               if (gx < 1 || gx > W - 2) break;
+              if (d <= 3 && this.getTileAt(gx, Math.max(0, y - 1)).floorOffset === 2 && this.getTileAt(gx, Math.max(0, y - 2)).floorOffset === 2) {
+                break; // Solid tall wall blocks the jump path
+              }
               for (let dy = minGapDy; dy <= 4; dy++) {
                 const gy = y + dy;
                 if (isWalk(gx, gy)) {
-                  addEdge(from, gy * W + gx, jumpAct, dir, 4 + d);
+                  addEdge(from, gy * W + gx, jumpAct, dir, 5 + d * 2);
                 }
               }
             }
@@ -2349,39 +2352,176 @@ export class GameEngine {
   // REBORN 2.0 — Humanized Smart Arena AI (replaces legacy J2ME waypoint AI)
   // =========================================================================
 
+  /** True if (tx, ty) is a real walkable/landable surface (not empty air, not bottom void, not buried inside a solid wall) */
+  private isLandableTile(tx: number, ty: number): boolean {
+    if (tx < 1 || tx > this.level.width - 2 || ty < 1 || ty > this.level.height - 2) return false;
+    const t = this.getTileAt(tx, ty);
+    if (t.floorOffset === 0) return false;
+    if (t.floorOffset === 2 && this.getTileAt(tx, ty - 1).floorOffset === 2) return false;
+    return true;
+  }
+
+  /** Returns the Y tile row of the first safe landable surface at/below startTy in column tx, or -1 if lethal void pit */
+  private findSafeFloorY(tx: number, startTy: number): number {
+    if (tx < 1 || tx > this.level.width - 2) return -1;
+    const maxSafeY = this.level.height - 2;
+    for (let y = Math.max(1, startTy); y <= maxSafeY; y++) {
+      if (this.isLandableTile(tx, y)) return y;
+    }
+    return -1;
+  }
+
   private hasFloorBelow(tx: number, ty: number, maxDrop = 4): boolean {
     if (tx < 1 || tx > this.level.width - 2) return false;
     const maxY = Math.min(this.level.height - 2, ty + maxDrop);
-    for (let y = Math.max(0, ty); y <= maxY; y++) {
-      if (this.getTileAt(tx, y).floorOffset !== 0) return true;
+    for (let y = Math.max(1, ty); y <= maxY; y++) {
+      if (this.isLandableTile(tx, y)) return true;
     }
     return false;
   }
 
   /** Checks all the way down to the bottom safe row (height - 2) to distinguish a safe drop from a lethal void pit */
   private hasSafeDropBelow(tx: number, ty: number): boolean {
-    if (tx < 1 || tx > this.level.width - 2) return false;
+    return this.findSafeFloorY(tx, ty) >= 0;
+  }
+
+  /** Scans across a pit gap for a realistic, unobstructed landing ledge within jump/double-jump reach */
+  private findJumpableLanding(
+    tx: number,
+    ty: number,
+    dirSign: number
+  ): { dist: number; landCol: number; landRow: number; needDouble: boolean } | null {
+    const canDouble = this.enhancedPhysics || this.mutator === 'low_grav';
+    const maxJumpTiles = canDouble ? 8 : 5;
+    const minDy = canDouble ? -3 : -2;
     const maxSafeY = this.level.height - 2;
-    for (let y = Math.max(0, ty); y <= maxSafeY; y++) {
-      if (this.getTileAt(tx, y).floorOffset !== 0) return true;
+    for (let d = 2; d <= maxJumpTiles; d++) {
+      const lx = tx + dirSign * d;
+      if (lx < 2 || lx > this.level.width - 3) return null;
+      // Stop scanning if a solid vertical wall blocks jump trajectory
+      if (
+        d <= 4 &&
+        ty >= 2 &&
+        this.getTileAt(lx, ty - 1).floorOffset === 2 &&
+        this.getTileAt(lx, ty - 2).floorOffset === 2
+      ) {
+        return null;
+      }
+      const maxDown = d <= 4 ? maxSafeY : Math.min(maxSafeY, ty + 4);
+      for (let ly = Math.max(1, ty + minDy); ly <= maxDown; ly++) {
+        if (this.isLandableTile(lx, ly)) {
+          const needDouble = canDouble && (d >= 5 || ly <= ty - 2);
+          return { dist: d, landCol: lx, landRow: ly, needDouble };
+        }
+      }
+    }
+    return null;
+  }
+
+  private canJumpGap(tx: number, ty: number, dirSign: number): boolean {
+    return this.findJumpableLanding(tx, ty, dirSign) !== null;
+  }
+
+  /**
+   * Simulates the exact parabolic fall trajectory from (x, y, vx, vy) using engine gravity.
+   * Returns true if the unit lands cleanly on a solid tile before hitting the bottom death void!
+   */
+  private predictsSafeLanding(x: number, y: number, vx: number, vy: number): boolean {
+    const W = this.level.width;
+    const maxSafeY = this.level.height - 2;
+    const grav = this.mutator === 'low_grav' ? 1 : GRAVITY;
+    let sx = x;
+    let sy = y;
+    let svy = vy;
+    for (let step = 0; step < 28; step++) {
+      svy = Math.min(JUMP_SPEED, svy + grav);
+      sx += vx;
+      sy += svy;
+      const col = sx >> 4;
+      const row = sy >> 4;
+      if (col < 1 || col > W - 2 || row > maxSafeY) return false;
+      if (svy > 0 && row >= 1 && this.isLandableTile(col, row)) {
+        return true;
+      }
     }
     return false;
   }
 
-  private canJumpGap(tx: number, ty: number, dirSign: number): boolean {
-    const maxJumpTiles = this.enhancedPhysics || this.mutator === 'low_grav' ? 7 : 5;
-    const minDy = this.enhancedPhysics ? -3 : -2;
-    for (let d = 2; d <= maxJumpTiles; d++) {
-      const lx = tx + dirSign * d;
-      if (lx < 2 || lx > this.level.width - 3) return false;
-      for (let dy = minDy; dy <= 4; dy++) {
-        const ly = ty + dy;
-        if (ly >= 1 && ly < this.level.height - 2 && this.getTileAt(lx, ly).floorOffset !== 0) {
-          return true;
+  /**
+   * Checks if jumping from (x, y) in `dirSign` can physically land on a solid platform (either with single jump,
+   * mid-air brake onto a lower pillar, or Enhanced Double Jump at apex).
+   */
+  private canJumpSafelyAcross(u: UnitInternal, dirSign: number): { ok: boolean; needDouble: boolean } {
+    const spd = u.maxSpeed * dirSign;
+    const initVy = -JUMP_SPEED;
+    // 1. Standard full-speed jump across gap
+    if (this.predictsSafeLanding(u.x, u.y, spd, initVy)) {
+      return { ok: true, needDouble: false };
+    }
+    // 2. Jump and air-brake at apex onto a closer stepping stone
+    const grav = this.mutator === 'low_grav' ? 1 : GRAVITY;
+    let sx = u.x;
+    let sy = u.y;
+    let svy = initVy;
+    for (let t = 0; t < 12; t++) {
+      svy = Math.min(JUMP_SPEED, svy + grav);
+      sx += spd;
+      sy += svy;
+      if (svy >= -2 && this.predictsSafeLanding(sx, sy, 0, svy)) {
+        return { ok: true, needDouble: false };
+      }
+      // 3. Enhanced Double Jump at apex!
+      if ((this.enhancedPhysics || this.mutator === 'low_grav') && svy >= 0) {
+        const djVy = this.mutator === 'low_grav' ? -11 : -14;
+        if (this.predictsSafeLanding(sx, sy, spd, djVy) || this.predictsSafeLanding(sx, sy, Math.trunc(spd * 0.5), djVy)) {
+          return { ok: true, needDouble: true };
         }
+        break;
       }
     }
-    return false;
+    return { ok: false, needDouble: false };
+  }
+
+  /** Finds a reachable landing strictly in `dir` (forward crossing) or falls back to nearest safe column in either direction */
+  private findAirRescueColumn(
+    fromCol: number,
+    fromRow: number,
+    wantDir: number,
+    vy: number,
+    hasDoubleJump: boolean
+  ): { col: number; floorY: number; forward: boolean } | null {
+    const canDouble = hasDoubleJump && (this.enhancedPhysics || this.mutator === 'low_grav');
+    const dir = wantDir >= 0 ? 1 : -1;
+    // 1. Prefer committing FORWARD across the gap if a reachable landing exists ahead!
+    const maxForwardDist = canDouble ? 7 : vy <= 2 ? 5 : 3;
+    const maxForwardUp = canDouble ? 4 : vy < 0 ? 2 : 0;
+    const minForwardY = Math.max(1, fromRow - maxForwardUp);
+    for (let d = 1; d <= maxForwardDist; d++) {
+      const col = fromCol + dir * d;
+      if (col < 2 || col > this.level.width - 3) break;
+      const fy = this.findSafeFloorY(col, minForwardY);
+      if (fy >= 0) {
+        return { col, floorY: fy, forward: true };
+      }
+    }
+    // 2. Forward gap unreachable (e.g. knocked off cliff or falling too low): emergency steer to nearest safe ledge!
+    const maxUp = canDouble ? 5 : 2;
+    const minReachY = Math.max(1, fromRow - maxUp);
+    let best: { col: number; floorY: number; score: number } | null = null;
+    for (let d = 1; d <= 10; d++) {
+      for (const sDir of [dir, -dir]) {
+        const col = fromCol + sDir * d;
+        if (col < 2 || col > this.level.width - 3) continue;
+        const fy = this.findSafeFloorY(col, minReachY);
+        if (fy < 0) continue;
+        const score = d + (fy < fromRow ? (fromRow - fy) * 1.4 : 0);
+        if (!best || score < best.score) {
+          best = { col, floorY: fy, score };
+        }
+      }
+      if (best && best.score <= d + 0.5) break;
+    }
+    return best ? { col: best.col, floorY: best.floorY, forward: false } : null;
   }
 
   private hasClearShot(x1: number, x2: number, y: number): boolean {
@@ -2511,10 +2651,14 @@ export class GameEngine {
         const headingToward = (dx > 0 && p.vx > 0) || (dx < 0 && p.vx < 0);
         if (headingToward && Math.abs(dx) < 125 && Math.abs(p.y - (u.y - 18)) < 28) {
           if (this.rand(100) < dodgeChance) {
-            if (u.inAir === 1) u.jumpWasHeld = false;
-            this.actionJump(u);
-            u.aiDodgeCd = 13;
-            break;
+            // Don't reflex-hop blindly into a void pit if standing on a narrow cliff edge!
+            const nextCol = Math.max(1, Math.min(this.level.width - 2, (u.x + u.vx * 3) >> 4));
+            if (u.inAir === 1 || this.hasSafeDropBelow(nextCol, this.cT)) {
+              if (u.inAir === 1) u.jumpWasHeld = false;
+              this.actionJump(u);
+              u.aiDodgeCd = 13;
+              break;
+            }
           }
         }
       }
@@ -2959,7 +3103,10 @@ export class GameEngine {
             (combatEnemy.dir === 1 && combatEnemy.x < u.x) ||
             (combatEnemy.dir === 0 && combatEnemy.x > u.x);
           const hopProb = diff === 'nightmare' ? (enemyAimingAtMe ? 22 : 12) : diff === 'normal' ? (enemyAimingAtMe ? 14 : 8) : 4;
-          if (this.rand(100) < hopProb) {
+          const safeToHop =
+            this.hasSafeDropBelow(this.cS, this.cT) &&
+            this.hasSafeDropBelow(Math.max(1, Math.min(this.level.width - 2, (u.x + u.vx * 3) >> 4)), this.cT);
+          if (safeToHop && this.rand(100) < hopProb) {
             this.actionJump(u);
           } else if (diff !== 'easy') {
             const strafePhase = ((this.tick >> 3) + u.id) & 3;
@@ -3190,42 +3337,63 @@ export class GameEngine {
       this.actionJump(u);
     }
 
-    // Cliff / ledge handling: distinguish SAFE lower-floor drop from LETHAL pit!
+    // Cliff / ledge handling: distinguish SAFE lower-floor drop from LETHAL pit, and jump BEFORE the 1-tick windup walks off the edge!
     const standingOverAir = u.inAir === 0 && this.getTileAt(this.cS, this.cT).floorOffset === 0;
-    const immediateFloor = this.hasFloorBelow(nextTileX, this.cT, 2);
-    if (!holdPosition && standingOverAir && this.hasSafeDropBelow(this.cS, this.cT) && !this.hasSafeDropBelow(nextTileX, this.cT)) {
+    const edgeProbeX = u.x + wantDir * 10;
+    const edgeProbeCol = Math.max(1, Math.min(this.level.width - 2, edgeProbeX >> 4));
+    const lookAheadCol = edgeProbeCol !== this.cS ? edgeProbeCol : nextTileX;
+    const immediateFloor = this.hasFloorBelow(lookAheadCol, this.cT, 2);
+    let jumpWindupHold = false;
+    let airRescueActive = false;
+
+    const onVeryLip = (wantDir > 0 && (u.x & 15) >= 11) || (wantDir < 0 && (u.x & 15) <= 5);
+    if (!holdPosition && u.inAir === 0 && u.animReq[1] === 1 && !this.hasSafeDropBelow(lookAheadCol, this.cT)) {
+      // Currently in the 1-tick ground jump windup at a pit edge: keep forward momentum without slipping off before takeoff!
+      if (onVeryLip) {
+        jumpWindupHold = true;
+        u.vx = Math.sign(wantDir) * Math.min(3, Math.abs(u.vx));
+      }
+    } else if (!holdPosition && standingOverAir && this.hasSafeDropBelow(this.cS, this.cT) && !this.hasSafeDropBelow(nextTileX, this.cT)) {
       // Already stepped cleanly into a safe drop column next to a pit: fall straight down instead of reversing back onto the ledge!
       holdPosition = true;
       u.vx = 0;
-    } else if (!holdPosition && !immediateFloor) {
+    } else if (!holdPosition && u.inAir === 0 && !immediateFloor) {
       const safeDrop =
-        this.hasSafeDropBelow(nextTileX, this.cT) ||
-        this.hasSafeDropBelow(this.cS + wantDir * 2, this.cT);
+        this.hasSafeDropBelow(lookAheadCol, this.cT) &&
+        this.hasSafeDropBelow(nextTileX, this.cT);
       const wantToDrop = u.aiTargetY > u.y + 18 || u.aiFlipCount >= 1 || u.aiDetourTicks > 0;
+      const jumpPlan = this.canJumpSafelyAcross(u, wantDir);
 
-      if (flowGuided && flowWantJump) {
+      if (flowGuided && flowWantJump && jumpPlan.ok) {
         // Flow field already triggered exact gap jump from this ledge!
+        if (jumpPlan.needDouble) u.aiClimbBoostTicks = 12;
+        if (!safeDrop && u.animReq[1] === 1 && onVeryLip) {
+          jumpWindupHold = true;
+          u.vx = Math.sign(wantDir) * Math.min(3, Math.abs(u.vx));
+        }
       } else if (safeDrop && wantToDrop) {
         // Confidently drop off ledge to lower platform!
         u.aiFlipCount = 0;
         u.aiCommitTicks = Math.max(u.aiCommitTicks, 10);
-      } else if (u.inAir === 0 && this.canJumpGap(this.cS, this.cT, wantDir)) {
-        // Jump across gap to opposite platform!
+      } else if (jumpPlan.ok) {
+        // Physics-verified safe gap jump to opposite platform/pillar!
         this.actionJump(u);
+        if (jumpPlan.needDouble) u.aiClimbBoostTicks = 12;
+        if (!safeDrop && onVeryLip) {
+          jumpWindupHold = true;
+          u.vx = Math.sign(wantDir) * Math.min(3, Math.abs(u.vx));
+        }
         u.aiFlipCount = 0;
         u.aiCommitTicks = Math.max(u.aiCommitTicks, 12);
       } else if (safeDrop) {
         // Safe ground below: jump-carry forward or drop smoothly
-        if (u.inAir === 0 && u.aiTargetY <= u.y + 16 && this.rand(100) < 65) {
+        if (u.aiTargetY <= u.y + 16 && this.rand(100) < 65) {
           this.actionJump(u);
         }
         u.aiCommitTicks = Math.max(u.aiCommitTicks, 10);
-      } else if (u.inAir === 1 && this.enhancedPhysics && u.airJumpsLeft > 0 && u.vy > 2) {
-        // Mid-air Double Jump rescue over void pit!
-        u.jumpWasHeld = false;
-        this.actionJump(u);
-      } else if (u.inAir === 0) {
-        // True lethal pit ahead! Turn away & commit to a full-platform vertical escape detour (ZERO pit ping-pong!)
+      } else {
+        // True lethal pit ahead with NO reachable landing! Brake hard & turn away cleanly (ZERO lemming walk-offs!)
+        u.vx = 0;
         u.aiFlipCount++;
         u.aiFlipTimer = 90;
         if (u.aiFlipCount >= 2) {
@@ -3239,16 +3407,14 @@ export class GameEngine {
           let climbed = false;
           const maxClimb = this.enhancedPhysics ? 5 : 3;
           for (let dy = 2; dy <= maxClimb; dy++) {
-            if (this.cT - dy >= 1 && this.getTileAt(this.cS, this.cT - dy).floorOffset !== 0) {
+            if (this.cT - dy >= 1 && this.isLandableTile(this.cS, this.cT - dy)) {
               this.actionJump(u);
               if (dy >= 4) u.aiClimbBoostTicks = 12;
               climbed = true;
               break;
             }
           }
-          if (!climbed && this.canJumpGap(this.cS, this.cT, wantDir)) {
-            this.actionJump(u);
-          } else if (!climbed) {
+          if (!climbed) {
             wantDir = -wantDir;
             u.aiPatrolDir = wantDir;
           }
@@ -3265,6 +3431,78 @@ export class GameEngine {
           u.aiDetourOriginY = u.y;
           u.aiCommitTicks = 28;
           u.aiTurnCd = 20;
+        }
+      }
+    }
+
+    // Physics-Verified Mid-Air Landing & Pit-Rescue Controller:
+    // Predicts exact parabolic touchdown every tick — brakes cleanly onto narrow pillars, commits forward across gaps,
+    // and saves Double Jump for the exact moment it guarantees a safe landing!
+    if (u.inAir === 1) {
+      const fwdVx = wantDir * u.maxSpeed;
+      const backVx = -wantDir * u.maxSpeed;
+      const hasDouble = (this.enhancedPhysics || (this.config.mode === 10 && u.infected)) && u.airJumpsLeft > 0;
+      const djVy = this.config.mode === 10 && u.infected ? (u.isAlphaMutant ? -17 : -16) : this.mutator === 'low_grav' ? -11 : -14;
+
+      const fwdSafe = this.predictsSafeLanding(u.x, u.y, fwdVx, u.vy);
+      if (fwdSafe) {
+        // Forward trajectory already lands cleanly on a solid platform — keep cruising forward!
+        if (this.findSafeFloorY(this.cS, this.cT) < 0) {
+          airRescueActive = true; // Keep forward air momentum even if firing sideways!
+        }
+      } else {
+        // Continuing full-speed forward will fall into a VOID PIT! Evaluate human recovery options in priority order:
+        const brakeSafe = this.predictsSafeLanding(u.x, u.y, 0, u.vy);
+        const curFloorY = this.findSafeFloorY(this.cS, this.cT);
+
+        // Option 1: Double-jump FORWARD cleanly reaches the next platform (only fire once past rising peak so we get max reach!)
+        const djFwdSafe = hasDouble && this.predictsSafeLanding(u.x, u.y, fwdVx, djVy);
+        if (djFwdSafe && u.vy >= -2) {
+          u.jumpWasHeld = false;
+          this.actionJump(u);
+          airRescueActive = true;
+        } else if (brakeSafe && curFloorY >= 0 && (u.vy > 0 || !djFwdSafe)) {
+          // Option 2: Right above a safe stepping stone/pillar — AIR-BRAKE cleanly to land squarely on it instead of overshooting!
+          u.vx = Math.trunc(u.vx * 0.25);
+          holdPosition = true;
+        } else if (hasDouble && u.vy >= 0 && this.predictsSafeLanding(u.x, u.y, Math.trunc(fwdVx * 0.5), djVy)) {
+          // Option 3: Half-speed forward double-jump reaches a nearby pillar!
+          u.jumpWasHeld = false;
+          this.actionJump(u);
+          u.vx = Math.trunc(fwdVx * 0.5);
+          airRescueActive = true;
+        } else if (this.predictsSafeLanding(u.x, u.y, backVx, u.vy)) {
+          // Option 4: Forward is impossible, steering BACK lands safely on the previous platform!
+          wantDir = -wantDir;
+          u.aiPatrolDir = wantDir;
+          holdPosition = false;
+          airRescueActive = true;
+        } else if (hasDouble && this.predictsSafeLanding(u.x, u.y, backVx, djVy)) {
+          // Option 5: Emergency Double-Jump BACK onto the safe ledge!
+          wantDir = -wantDir;
+          u.aiPatrolDir = wantDir;
+          holdPosition = false;
+          airRescueActive = true;
+          if (u.vy >= -2) {
+            u.jumpWasHeld = false;
+            this.actionJump(u);
+          }
+        } else {
+          // Option 6: Last-resort directional rescue toward nearest solid column + emergency double-jump!
+          const rescue = this.findAirRescueColumn(this.cS, this.cT, wantDir, u.vy, hasDouble);
+          if (rescue) {
+            const steer = rescue.col > this.cS ? 1 : rescue.col < this.cS ? -1 : 0;
+            if (steer !== 0) {
+              wantDir = steer;
+              u.aiPatrolDir = steer;
+              holdPosition = false;
+              airRescueActive = true;
+            }
+          }
+          if (hasDouble && u.vy >= 2) {
+            u.jumpWasHeld = false;
+            this.actionJump(u);
+          }
         }
       }
     }
@@ -3300,14 +3538,21 @@ export class GameEngine {
       u.aiClimbBoostTicks = 0;
     }
 
-    // Apply horizontal movement — NEVER overwrite facing direction backwards on a firing tick!
-    if (holdPosition) {
-      // Standing watch inside the Hill Zone: stay grounded & face toward nearest threat or arena center
-      if (!firedThisTick) {
+    // Apply horizontal movement — NEVER overwrite facing direction backwards on a firing tick, and NEVER drop air-rescue steering!
+    if (jumpWindupHold) {
+      if (firedThisTick) u.dir = firedDir;
+    } else if (holdPosition) {
+      // Standing watch inside the Hill Zone (or air-braking cleanly onto a narrow pillar!)
+      if (!firedThisTick && u.inAir === 0) {
         u.dir = this.hillX >= (this.mapPixelW >> 1) ? 0 : 1;
-      } else {
+      } else if (firedThisTick) {
         u.dir = firedDir;
       }
+    } else if (airRescueActive) {
+      // Over a void pit: ALWAYS steer to safety first, even while firing sideways!
+      if (wantDir < 0) this.actionLeft(u);
+      else this.actionRight(u);
+      if (firedThisTick) u.dir = firedDir;
     } else if (firedThisTick) {
       const moveMatchesAim = (firedDir === 1 && wantDir > 0) || (firedDir === 0 && wantDir < 0);
       if (moveMatchesAim) {
