@@ -575,6 +575,14 @@ let lastLocalWeapon = -1;
 let lastLocalAlive = 0;
 let lastCountdownPhase = -99;
 let nextZombieGrowlMs = 0;
+// Instant 0ms MP weapon-swap & edge-boost state (eliminates 0-75ms wait on LAN & 100ms feel lag on internet!)
+let mpPredictedWeapon: number | null = null;
+let mpPredictedWeaponUntil = 0;
+let mpLastEdgeMask = 0;
+let mpLastEdgeSendMs = 0;
+let mpLastLocalPredFireMs = 0;
+let mpLocalFireCooldownUntil = 0;
+const MP_WPN_COOLDOWN_MS = [165, 160, 580, 860, 245, 1020] as const;
 
 let chatHistory: ChatMessage[] = [];
 let currentRoom: RoomState | null = null;
@@ -1663,12 +1671,16 @@ function processSnapshotAudioAndEvents(snap: GameSnapshot): void {
 
     // 2. Tactical Weapon Swap Sound (triggers on Q/E, 1-6, Wheel, Touch WPN, Gamepad R1/Y!)
     if (me && me.alive === 1) {
-      if (lastLocalAlive === 1 && lastLocalWeapon >= 0 && me.weapon !== lastLocalWeapon) {
+      if (mpPredictedWeapon !== null && (me.weapon === mpPredictedWeapon || performance.now() > mpPredictedWeaponUntil)) {
+        mpPredictedWeapon = null;
+      }
+      if (lastLocalAlive === 1 && lastLocalWeapon >= 0 && me.weapon !== lastLocalWeapon && mpPredictedWeapon === null) {
         audio.playWeaponSwitch();
       }
-      lastLocalWeapon = me.weapon;
+      if (mpPredictedWeapon === null) lastLocalWeapon = me.weapon;
       lastLocalAlive = 1;
     } else {
+      mpPredictedWeapon = null;
       lastLocalAlive = 0;
     }
 
@@ -1691,8 +1703,12 @@ function processSnapshotAudioAndEvents(snap: GameSnapshot): void {
           const isZombieMelee = snap.mode === 10 && fx.weapon === 0 && !!attacker?.infected;
           const zLifeKey = `${snap.round ?? 1}_${attacker?.deaths ?? 0}`;
           if (fx.owner === mySlot) {
-            if (isZombieMelee) audio.playZombieClawSwing(1.0, 0, fx.owner, zLifeKey);
-            else audio.playWeaponFire(fx.weapon, 1.0, 0);
+            const recentlyPredFired =
+              appView === 'playing_mp' && performance.now() - mpLastLocalPredFireMs < 260;
+            if (!recentlyPredFired) {
+              if (isZombieMelee) audio.playZombieClawSwing(1.0, 0, fx.owner, zLifeKey);
+              else audio.playWeaponFire(fx.weapon, 1.0, 0);
+            }
           } else {
             const sp = calcSpatial(fx.x, fx.y, 440);
             if (isZombieMelee) audio.playZombieClawSwing(sp.gain * 0.72, sp.pan, fx.owner, zLifeKey);
@@ -2796,6 +2812,12 @@ function setupMultiplayer(): void {
       mpSnapBuffer = [];
       mpLastSnapRecvMs = 0;
       mpJitterMs = 8;
+      mpPredictedWeapon = null;
+      mpPredictedWeaponUntil = 0;
+      mpLastEdgeMask = 0;
+      mpLastEdgeSendMs = 0;
+      mpLastLocalPredFireMs = 0;
+      mpLocalFireCooldownUntil = 0;
       lastAnnouncedId = 0;
       showScoreboard = false;
       renderer.resetCamera();
@@ -4093,6 +4115,107 @@ function gameLoop(now: number): void {
     setScoreboardVisible(false, false);
   }
 
+  // Instant 0ms MP Edge-Boost & Local Weapon/Fire Feedback (cuts up to 75ms dead wait before next tick!)
+  if (
+    appView === 'playing_mp' &&
+    net.status === 'connected' &&
+    currSnap &&
+    !paused &&
+    !chatOpen &&
+    !postMatchShown &&
+    !deploySplashActive &&
+    (currSnap.preMatchCountdown ?? 0) <= 0
+  ) {
+    const eLeft = keysDown.has('ArrowLeft') || keysDown.has('KeyA') || touchDown.has('left') || lastGpState.left;
+    const eRight = keysDown.has('ArrowRight') || keysDown.has('KeyD') || touchDown.has('right') || lastGpState.right;
+    const eJump = keysDown.has('ArrowUp') || keysDown.has('KeyW') || touchDown.has('jump') || mouseJump || lastGpState.jump || jumpPulse;
+    const eDown = keysDown.has('ArrowDown') || keysDown.has('KeyS') || touchDown.has('down') || lastGpState.down || downPulse;
+    const eFire = keysDown.has('Space') || keysDown.has('KeyJ') || keysDown.has('Enter') || keysDown.has('ControlLeft') || keysDown.has('ControlRight') || touchDown.has('fire') || mouseFire || lastGpState.fire || firePulse;
+    const eGren = keysDown.has('KeyC') || mouseGrenade || touchDown.has('grenade') || grenadePulse;
+    const eSw = keysDown.has('KeyQ') || keysDown.has('KeyE') || keysDown.has('Digit0') || touchDown.has('switch') || switchWeaponPulse;
+    const eSel = queuedWeaponSelect;
+    const edgeMask =
+      (eLeft ? 1 : 0) |
+      (eRight ? 2 : 0) |
+      (eJump ? 4 : 0) |
+      (eDown ? 8 : 0) |
+      (eFire ? 16 : 0) |
+      (eGren ? 32 : 0) |
+      (eSw ? 64 : 0) |
+      (eSel !== undefined ? 128 : 0);
+
+    const risingAction = (edgeMask & ~mpLastEdgeMask & (4 | 8 | 16 | 32 | 64 | 128)) !== 0;
+    const dirChanged = (edgeMask & 3) !== (mpLastEdgeMask & 3);
+    const meAlive = mySlot >= 0 ? currSnap.units[mySlot] : undefined;
+
+    // 1. Instant 0ms local weapon-swap preview + click sound!
+    if (meAlive && meAlive.alive === 1 && currSnap.mode !== 8 && !(currSnap.mode === 10 && meAlive.infected)) {
+      const curW = mpPredictedWeapon ?? meAlive.weapon;
+      const canUseW = (w: number) => w === 0 || (((meAlive.ownedWeapons & (1 << w)) !== 0) && (meAlive.allAmmo[w] ?? 0) > 0);
+      let nextW: number | null = null;
+      if (eSel !== undefined && eSel >= 0 && eSel < 6 && eSel !== curW && canUseW(eSel)) {
+        nextW = eSel;
+      } else if ((edgeMask & ~mpLastEdgeMask & 64) !== 0) {
+        const dir = keysDown.has('KeyQ') || switchWeaponDir === -1 ? -1 : 1;
+        for (let step = 1; step <= 6; step++) {
+          const cand = (curW + dir * step + 6) % 6;
+          if (cand !== curW && canUseW(cand)) {
+            nextW = cand;
+            break;
+          }
+        }
+      }
+      if (nextW !== null) {
+        mpPredictedWeapon = nextW;
+        mpPredictedWeaponUntil = now + 350;
+        lastLocalWeapon = nextW;
+        audio?.playWeaponSwitch();
+      }
+    }
+
+    // 2. Instant 0ms local fire feedback on higher-ping internet (>25ms RTT) with dedup against server echo!
+    if (
+      (edgeMask & ~mpLastEdgeMask & 16) !== 0 &&
+      net.pingMs > 25 &&
+      now >= mpLocalFireCooldownUntil &&
+      meAlive &&
+      meAlive.alive === 1
+    ) {
+      const activeW = mpPredictedWeapon ?? meAlive.weapon;
+      const activeAmmo = activeW === 0 ? 1 : (meAlive.allAmmo[activeW] ?? meAlive.ammo);
+      if (activeAmmo > 0) {
+        mpLastLocalPredFireMs = now;
+        mpLocalFireCooldownUntil = now + (MP_WPN_COOLDOWN_MS[activeW] ?? 200);
+        const isZombieMelee = currSnap.mode === 10 && activeW === 0 && !!meAlive.infected;
+        if (isZombieMelee) {
+          audio?.playZombieClawSwing(1.0, 0, mySlot, `${currSnap.round ?? 1}_${meAlive.deaths ?? 0}`);
+        } else {
+          audio?.playWeaponFire(activeW, 1.0, 0);
+        }
+      }
+    }
+
+    // 3. Dispatch immediate unsequenced edge-boost packet (seq=0) so server sees presses <16ms after touch/key!
+    if ((risingAction || dirChanged) && now - mpLastEdgeSendMs >= 14 && now - lastTickMs < GAME_TICK_MS - 4) {
+      mpLastEdgeSendMs = now;
+      net.sendInput(
+        {
+          left: eLeft,
+          right: eRight,
+          jump: eJump,
+          down: eDown,
+          fire: eFire,
+          grenade: eGren,
+          switchWeapon: eSw,
+          switchWeaponDir: keysDown.has('KeyQ') ? -1 : switchWeaponDir,
+          selectWeapon: eSel,
+        },
+        0
+      );
+    }
+    mpLastEdgeMask = edgeMask;
+  }
+
   if (now - lastTickMs >= GAME_TICK_MS) {
     lastTickMs = now - ((now - lastTickMs) % GAME_TICK_MS);
 
@@ -4185,7 +4308,15 @@ function gameLoop(now: number): void {
       appView === 'playing_mp' && !paused && !postMatchShown && (currSnap.preMatchCountdown ?? 0) <= 0
         ? predictor.getRenderPos(GAME_TICK_MS, profile.smoothInterp, { left: liveLeft, right: liveRight })
         : null;
-    const latestLocalUnit = appView === 'playing_mp' ? (currSnap.units[mySlot] ?? null) : null;
+    const rawLocalUnit = appView === 'playing_mp' ? (currSnap.units[mySlot] ?? null) : null;
+    const latestLocalUnit =
+      rawLocalUnit && mpPredictedWeapon !== null && now <= mpPredictedWeaponUntil && rawLocalUnit.alive === 1
+        ? {
+            ...rawLocalUnit,
+            weapon: mpPredictedWeapon,
+            ammo: mpPredictedWeapon === 0 ? 1 : (rawLocalUnit.allAmmo[mpPredictedWeapon] ?? rawLocalUnit.ammo),
+          }
+        : rawLocalUnit;
     const packScale = profile.hdMode ? 4 : 1;
     const scaleRatio = renderScale / packScale;
     ctx.setTransform(scaleRatio, 0, 0, scaleRatio, 0, 0);

@@ -12,6 +12,7 @@ import {
   ServerMessage,
   VoteState,
 } from '../shared/types';
+import { decodeSnapshot } from '../shared/wire';
 import { P2PHostSession, P2PPeerClient } from './p2p';
 
 export interface NetCallbacks {
@@ -69,7 +70,7 @@ export class MultiplayerClient {
         this.cb.onMatchStarted(msg.mapIndex, msg.mode, msg.mySlot);
         break;
       case 'snapshot':
-        this.cb.onSnapshot(msg.snapshot, msg.mySlot, msg.ackSeq);
+        this.cb.onSnapshot(decodeSnapshot(msg.snapshot), msg.mySlot, msg.ackSeq);
         break;
       case 'chat':
         this.cb.onChat(msg.message);

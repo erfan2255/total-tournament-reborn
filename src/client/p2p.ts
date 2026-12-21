@@ -1,5 +1,6 @@
 import { GameDataAssets } from '../shared/assets';
 import { GameEngine, SlotAssignment } from '../shared/engine';
+import { encodeSnapshot } from '../shared/wire';
 import {
   ChatMessage,
   ClientMessage,
@@ -518,9 +519,29 @@ export class P2PHostSession {
           selectWeapon: msg.input?.selectWeapon,
         };
         if (peer) {
-          const seq = typeof msg.seq === 'number' ? msg.seq : peer.lastInputSeq + 1;
-          if (seq <= peer.lastInputSeq && msg.seq !== undefined) break;
-          peer.lastInputSeq = seq;
+          const isEdgeBoost = msg.seq === 0;
+          const seq = isEdgeBoost ? peer.processedSeq : (typeof msg.seq === 'number' ? msg.seq : peer.lastInputSeq + 1);
+          if (!isEdgeBoost && seq <= peer.lastInputSeq && msg.seq !== undefined) break;
+          if (!isEdgeBoost) peer.lastInputSeq = seq;
+          if (isEdgeBoost) {
+            const tail = peer.inputQueue[peer.inputQueue.length - 1];
+            if (tail) {
+              tail.input.left = inp.left;
+              tail.input.right = inp.right;
+              if (inp.jump) tail.input.jump = true;
+              if (inp.fire) tail.input.fire = true;
+              if (inp.down) tail.input.down = true;
+              if (inp.grenade) tail.input.grenade = true;
+              if (inp.switchWeapon) {
+                tail.input.switchWeapon = true;
+                tail.input.switchWeaponDir = inp.switchWeaponDir;
+              }
+              if (inp.selectWeapon !== undefined) tail.input.selectWeapon = inp.selectWeapon;
+            } else {
+              peer.inputQueue.push({ seq: peer.processedSeq, input: inp });
+            }
+            break;
+          }
           if (peer.inputQueue.length >= 2) {
             const dropped = peer.inputQueue.shift()!;
             const head = peer.inputQueue[0];
@@ -656,9 +677,17 @@ export class P2PHostSession {
       snap.humanCount = this.players.size;
       snap.maxSlots = this.config.playerCount;
 
+      let compactJson: string | null = null;
       for (const p of this.players.values()) {
-        const ackSeq = p.clientId === this.hostClientId ? undefined : this.peers.get(p.clientId)?.processedSeq;
-        this.sendTo(p.clientId, { type: 'snapshot', snapshot: snap, mySlot: p.slotIndex, ackSeq });
+        if (p.clientId === this.hostClientId) {
+          this.onLocalMessage({ type: 'snapshot', snapshot: snap, mySlot: p.slotIndex });
+        } else {
+          const peer = this.peers.get(p.clientId);
+          if (peer?.dc && peer.dc.readyState === 'open') {
+            if (!compactJson) compactJson = JSON.stringify(encodeSnapshot(snap));
+            peer.dc.send(`{"type":"snapshot","snapshot":${compactJson},"mySlot":${p.slotIndex},"ackSeq":${peer.processedSeq}}`);
+          }
+        }
       }
     }, GAME_TICK_MS);
   }
