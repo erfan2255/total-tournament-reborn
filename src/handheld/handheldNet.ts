@@ -18,6 +18,7 @@ import {
   RoomSummary,
   ServerMessage,
 } from '../shared/types';
+import { decodeSnapshot } from '../shared/wire';
 
 export const DEFAULT_MASTER_URL = 'https://tt-reborn-master.erfansh2255.workers.dev';
 
@@ -38,7 +39,7 @@ export interface HandheldNetCallbacks {
   onRoomState: (room: RoomState) => void;
   onRoomLeft: () => void;
   onMatchStarted: (mapIndex: number, mode: GameMode, mySlot: number) => void;
-  onSnapshot: (snapshot: GameSnapshot, mySlot: number) => void;
+  onSnapshot: (snapshot: GameSnapshot, mySlot: number, ackSeq?: number) => void;
   onChat: (msg: ChatMessage) => void;
   onError: (msg: string) => void;
   onPing: (ms: number) => void;
@@ -298,7 +299,7 @@ export class HandheldNetClient {
         this.cb.onMatchStarted(msg.mapIndex, msg.mode, msg.mySlot);
         break;
       case 'snapshot':
-        this.cb.onSnapshot(msg.snapshot, msg.mySlot);
+        this.cb.onSnapshot(decodeSnapshot(msg.snapshot), msg.mySlot, msg.ackSeq);
         break;
       case 'chat':
         this.cb.onChat(msg.message);

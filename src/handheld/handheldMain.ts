@@ -33,6 +33,7 @@ import {
   isTeamMode,
 } from '../shared/types';
 import { ClientAssets, SpritePack } from '../client/assetLoader';
+import { LocalPredictor } from '../client/prediction';
 import { GameRenderer } from '../client/renderer';
 import { HandheldAudio } from './handheldAudio';
 import { GpuCanvas2D, GpuRenderHost, GpuSceneHost } from './gpuCanvas2d';
@@ -666,6 +667,7 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
   };
 
   const renderer = new GameRenderer(assets);
+  const predictor = new LocalPredictor(assets.data);
   const audio = new HandheldAudio(native.media);
   const syncAudioVols = () => {
     audio.sfxVolume = profile.sfxVol / 100;
@@ -861,7 +863,8 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
   let mpHostRowIdx = 0; // 0..3 IP octets, 4=Port, 5=CONNECT LAN, 6=AI BOTS, 7=HOST ARENA ON SERVER
   let mpCurrentRoom = null as RoomState | null;
   let mpLobbyIdx = 0;
-  let mpInputSeq = 0;
+  let mpLastEdgeMask = 0;
+  let mpLastEdgeSendMs = 0;
   let mpFillBots = true;
 
   const showMpToast = (msg: string, durMs = 3000) => {
@@ -942,6 +945,9 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
       tileTheme = (mapIndex % 4) as 0 | 1 | 2 | 3;
       prevSnap = null;
       currSnap = null;
+      predictor.reset(getCachedLevel(mapIndex, mode));
+      mpLastEdgeMask = 0;
+      mpLastEdgeSendMs = 0;
       lastSnapMs = performance.now();
       lastAnnouncedId = 0;
       careerCommitted = false;
@@ -953,11 +959,12 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
       audio.playArenaMusic(mapIndex);
       reportPresence({ matchStarted: true, force: true, stateOverride: 'mp', modeOverride: mode, mapOverride: mapIndex });
     },
-    onSnapshot: (snap, slot) => {
+    onSnapshot: (snap, slot, ackSeq) => {
       mySlot = slot;
       prevSnap = currSnap;
       currSnap = snap;
       lastSnapMs = performance.now();
+      predictor.reconcile(snap, slot, ackSeq);
       if (snap.fxEvents && snap.fxEvents.length > 0) {
         renderer.ingestFxEvents(snap.fxEvents, mySlot, profile.enhancedFx, profile.bloodMode, snap);
         audio.playFxEvents(snap.fxEvents, mySlot, snap);
@@ -2444,21 +2451,54 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
             ticks++;
           }
           if (now - lastTickMs > GAME_TICK_MS * 3) lastTickMs = now;
-        } else if (isMultiplayerMatch && now - lastTickMs >= 33) {
-          // Send crisp 30Hz input updates to remote server
-          lastTickMs = now;
-          const inp: PlayerInput = {
-            left: pad.left,
-            right: pad.right,
-            jump: jumpBtnDown,
-            down: pad.down,
-            fire: fireBtnDown,
-            grenade: fragBtnDown,
-            switchWeapon: queuedSwitchDir !== 0,
-            switchWeaponDir: queuedSwitchDir === -1 ? -1 : 1,
-          };
-          queuedSwitchDir = 0;
-          net.sendInput(inp, ++mpInputSeq);
+        } else if (isMultiplayerMatch) {
+          // 1. Instant edge-boost send (seq=0) on fresh button/D-pad change -> eliminates dead wait before next 77ms tick!
+          const eMask =
+            (pad.left ? 1 : 0) |
+            (pad.right ? 2 : 0) |
+            (jumpBtnDown ? 4 : 0) |
+            (pad.down ? 8 : 0) |
+            (fireBtnDown ? 16 : 0) |
+            (fragBtnDown ? 32 : 0) |
+            (queuedSwitchDir !== 0 ? 64 : 0);
+          const edgeChanged =
+            (eMask & ~mpLastEdgeMask & (4 | 8 | 16 | 32 | 64)) !== 0 ||
+            (eMask & 3) !== (mpLastEdgeMask & 3);
+          if (edgeChanged && now - mpLastEdgeSendMs >= 14 && now - lastTickMs < GAME_TICK_MS - 4) {
+            mpLastEdgeSendMs = now;
+            net.sendInput(
+              {
+                left: pad.left,
+                right: pad.right,
+                jump: jumpBtnDown,
+                down: pad.down,
+                fire: fireBtnDown,
+                grenade: fragBtnDown,
+                switchWeapon: queuedSwitchDir !== 0,
+                switchWeaponDir: queuedSwitchDir === -1 ? -1 : 1,
+              },
+              0
+            );
+          }
+          mpLastEdgeMask = eMask;
+
+          // 2. Fixed 77ms sequenced input tick synced 1:1 with LocalPredictor!
+          if (now - lastTickMs >= GAME_TICK_MS) {
+            lastTickMs = now - ((now - lastTickMs) % GAME_TICK_MS);
+            const inp: PlayerInput = {
+              left: pad.left,
+              right: pad.right,
+              jump: jumpBtnDown,
+              down: pad.down,
+              fire: fireBtnDown,
+              grenade: fragBtnDown,
+              switchWeapon: queuedSwitchDir !== 0,
+              switchWeaponDir: queuedSwitchDir === -1 ? -1 : 1,
+            };
+            queuedSwitchDir = 0;
+            const seq = predictor.recordAndPredict(inp, currSnap, mySlot);
+            net.sendInput(inp, seq);
+          }
         }
       }
 
@@ -2483,6 +2523,10 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
         const hhSpecBy = profile.cameraZoom === 'close' ? 60 : 56;
         const hhMe = mySlot >= 0 ? snapToDraw.units[mySlot] : undefined;
         const hhSpecVisible = !pad.select && (!hhMe || hhMe.alive !== 1);
+        const predictedLocalPos =
+          isMultiplayerMatch && (snapToDraw.preMatchCountdown ?? 0) <= 0
+            ? predictor.getRenderPos(GAME_TICK_MS, profile.fpsCap > 13, { left: pad.left, right: pad.right })
+            : null;
         renderer.renderGame(ctx, vw, vh, levelToDraw, snapToDraw, prevSnap, alpha, mySlot, {
           hdMode: profile.hdMode,
           detailLevel: 2,
@@ -2499,6 +2543,8 @@ export async function runHandheldApp(opts: HandheldBootOptions): Promise<void> {
           showRadar: profile.showRadar,
           cameraMode: 'centered',
           touchPadVisible: false,
+          predictedLocalPos,
+          latestLocalUnit: isMultiplayerMatch ? (hhMe ?? null) : null,
           spectateSlot: effectiveSpecSlot,
           spectateBottomFrac: hhSpecVisible ? (hhSpecBy + 50) / SCREEN_H : 0,
           frozen: false,
