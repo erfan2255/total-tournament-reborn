@@ -5,6 +5,7 @@ import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { GameDataAssets, parseGameDataAssets } from '../shared/assets';
 import { GameEngine, SlotAssignment } from '../shared/engine';
+import { encodeSnapshot } from '../shared/wire';
 import {
   ChatMessage,
   ClientMessage,
@@ -612,8 +613,8 @@ function startRoomMatch(room: Room): void {
       }
     }
     const snap = attachMeta(room.engine.step(GAME_TICK_MS));
-    // Serialize the snapshot payload ONCE per tick instead of N times for N players!
-    const snapJson = JSON.stringify(snap);
+    // Compact lossless v2 wire encoding (~65% smaller packets) serialized ONCE per tick!
+    const snapJson = JSON.stringify(encodeSnapshot(snap));
     for (const p of room.players.values()) {
       const c = clients.get(p.clientId);
       if (c && c.ws.readyState === WebSocket.OPEN) {
@@ -1098,9 +1099,10 @@ function handleMessage(client: ConnectedClient, msg: ClientMessage): void {
       if (!room || !room.engine) return;
       const p = room.players.get(client.id);
       if (!p || p.slotIndex < 0) return;
-      const seq = typeof msg.seq === 'number' ? msg.seq : client.lastInputSeq + 1;
-      if (seq <= client.lastInputSeq && msg.seq !== undefined) break;
-      client.lastInputSeq = seq;
+      const isEdgeBoost = msg.seq === 0;
+      const seq = isEdgeBoost ? client.processedSeq : (typeof msg.seq === 'number' ? msg.seq : client.lastInputSeq + 1);
+      if (!isEdgeBoost && seq <= client.lastInputSeq && msg.seq !== undefined) break;
+      if (!isEdgeBoost) client.lastInputSeq = seq;
       const rawSel = msg.input?.selectWeapon;
       const selectWeapon =
         typeof rawSel === 'number' && Number.isInteger(rawSel) && rawSel >= 0 && rawSel < 6
@@ -1117,6 +1119,26 @@ function handleMessage(client: ConnectedClient, msg: ClientMessage): void {
         switchWeaponDir: msg.input?.switchWeaponDir === -1 ? -1 : 1,
         selectWeapon,
       };
+      if (isEdgeBoost) {
+        // Immediate edge-boost packet: merges fresh action/direction into pending queue without shifting ackSeq!
+        const tail = client.inputQueue[client.inputQueue.length - 1];
+        if (tail) {
+          tail.input.left = inp.left;
+          tail.input.right = inp.right;
+          if (inp.jump) tail.input.jump = true;
+          if (inp.fire) tail.input.fire = true;
+          if (inp.down) tail.input.down = true;
+          if (inp.grenade) tail.input.grenade = true;
+          if (inp.switchWeapon) {
+            tail.input.switchWeapon = true;
+            tail.input.switchWeaponDir = inp.switchWeaponDir;
+          }
+          if (inp.selectWeapon !== undefined) tail.input.selectWeapon = inp.selectWeapon;
+        } else {
+          client.inputQueue.push({ seq: client.processedSeq, input: inp });
+        }
+        break;
+      }
       // Ultra-lean input buffer (max 2) — prevents Wi-Fi burst/clock-drift from building permanent input lag!
       if (client.inputQueue.length >= 2) {
         const dropped = client.inputQueue.shift()!;
